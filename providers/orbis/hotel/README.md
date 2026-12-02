@@ -496,6 +496,8 @@ See the `models_*.go` files for complete definitions. Key types:
 - `CreateBookingRequest` / `BookedResponse` / `GetBookingSummaryData` (`models_booking.go`)
 - `CheckRefundAmountRequest` / `CancelBookingRequest` / `RefundFee` (`models_refund.go`)
 
+`SearchResponse.Raw` and `GetDetailsResponse.Raw` (both `json:"-"`) hold the original JSON-RPC response body for successful `Search` and `GetDetails` calls. Use them to re-decode exact decimal tokens, such as `232.08`, that `FlexibleNumber` has already converted to `float64`; `Raw` is nil when the call fails.
+
 ### Flexible Types
 
 Orbis is inconsistent about scalar types. The package uses:

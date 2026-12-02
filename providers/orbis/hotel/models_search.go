@@ -40,6 +40,12 @@ func (r SearchRequest) Validate() error {
 type SearchResponse struct {
 	JSONRPC string       `json:"jsonrpc"`
 	Result  SearchResult `json:"result"`
+
+	// Raw is the original JSON-RPC response body. It is not part of the wire
+	// format; Search fills it so callers can re-decode exact decimal tokens
+	// (for example money strings) without issuing another request. It is nil
+	// when the call fails.
+	Raw json.RawMessage `json:"-"`
 }
 
 type SearchResult struct {
