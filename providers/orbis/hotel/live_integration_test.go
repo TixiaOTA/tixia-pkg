@@ -20,6 +20,7 @@ package hotel
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -41,6 +42,29 @@ const (
 	defaultDumpRoot    = "/tmp/orbis-hotel-live"
 	liveHTTPTimeout    = 150 * time.Second
 )
+
+// liveBookingFixtureJSON provides default passenger/contact data for the
+// booking step. Override it with the ORBIS_*_JSON environment variables when
+// the dev API needs different identities.
+//
+//go:embed testdata/live_booking.json
+var liveBookingFixtureJSON []byte
+
+type liveBookingFixture struct {
+	Passengers []BookedPassenger `json:"passengers"`
+	Contact    []BookedContact   `json:"contact"`
+	Booker     BookedContact     `json:"booker"`
+}
+
+func loadLiveBookingFixture(t *testing.T) liveBookingFixture {
+	t.Helper()
+
+	var fixture liveBookingFixture
+	if err := json.Unmarshal(liveBookingFixtureJSON, &fixture); err != nil {
+		t.Fatalf("testdata/live_booking.json is invalid: %v", err)
+	}
+	return fixture
+}
 
 type liveConfig struct {
 	baseURL     string
@@ -280,10 +304,19 @@ func runLiveFlow(t *testing.T, ctx context.Context, client Client, cfg liveConfi
 	}
 
 	if len(cfg.passengers) == 0 || len(cfg.contact) == 0 {
-		t.Fatalf("ORBIS_ENABLE_BOOKING=1 requires ORBIS_PASSENGERS_JSON and ORBIS_CONTACT_JSON")
+		t.Fatalf("booking data is empty: edit testdata/live_booking.json or set ORBIS_PASSENGERS_JSON and ORBIS_CONTACT_JSON")
 	}
 
-	t.Logf("WARNING: creating a REAL reservation with provisioned price_code=%q and %d passenger(s)", provisioned.PriceCode, len(cfg.passengers))
+	expectedPax := cfg.adult + cfg.child
+	if len(cfg.passengers) != expectedPax {
+		t.Fatalf(
+			"testdata/live_booking.json has %d passenger(s), but this search has %d adult + %d child = %d; edit the fixture or set ORBIS_PASSENGERS_JSON",
+			len(cfg.passengers), cfg.adult, cfg.child, expectedPax,
+		)
+	}
+
+	t.Logf("booking data: %d passenger(s), %d contact(s)", len(cfg.passengers), len(cfg.contact))
+	t.Logf("WARNING: creating a REAL reservation with provisioned price_code=%q", provisioned.PriceCode)
 
 	bookingResp, providerErr := client.CreateBooking(ctx, CreateBookingRequest{
 		Signature:      signature,
@@ -413,6 +446,13 @@ func loadLiveConfig(t *testing.T) liveConfig {
 	if cfg.user == "" || cfg.password == "" || cfg.apiKey == "" {
 		t.Skip("live test skipped: set ORBIS_USER, ORBIS_PASSWORD, and ORBIS_API_KEY")
 	}
+
+	// Default booking identities come from testdata/live_booking.json; the
+	// environment variables below override them.
+	fixture := loadLiveBookingFixture(t)
+	cfg.passengers = fixture.Passengers
+	cfg.contact = fixture.Contact
+	cfg.booker = fixture.Booker
 
 	if raw := os.Getenv("ORBIS_PASSENGERS_JSON"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &cfg.passengers); err != nil {
@@ -860,5 +900,33 @@ func TestBookedString(t *testing.T) {
 	}
 	if got := bookedString(raw, "missing"); got != "" {
 		t.Errorf("missing key: got %q", got)
+	}
+}
+
+// TestLiveBookingFixture guards the default booking identities used when the
+// ORBIS_*_JSON variables are not set.
+func TestLiveBookingFixture(t *testing.T) {
+	fixture := loadLiveBookingFixture(t)
+
+	if len(fixture.Passengers) != 2 {
+		t.Fatalf("expected 2 default passengers, got %d", len(fixture.Passengers))
+	}
+	for i, passenger := range fixture.Passengers {
+		if passenger.PaxType != PaxTypeAdult {
+			t.Errorf("passenger %d must be %s: %+v", i, PaxTypeAdult, passenger)
+		}
+		if passenger.FirstName == "" || passenger.LastName == "" || passenger.NationalityCode == "" {
+			t.Errorf("passenger %d is incomplete: %+v", i, passenger)
+		}
+	}
+
+	if len(fixture.Contact) != 1 {
+		t.Fatalf("expected 1 default contact, got %d", len(fixture.Contact))
+	}
+	if fixture.Contact[0].Email == "" || fixture.Contact[0].Mobile == "" {
+		t.Errorf("contact is incomplete: %+v", fixture.Contact[0])
+	}
+	if fixture.Booker.Email != fixture.Contact[0].Email {
+		t.Errorf("booker should default to the contact: %+v", fixture.Booker)
 	}
 }
