@@ -63,7 +63,7 @@ type SearchData struct {
 type Hotel struct {
 	ID             string                      `json:"id"`
 	Name           string                      `json:"name"`
-	Rating         string                      `json:"rating"`
+	Rating         FlexibleString              `json:"rating"` // string in most responses, but can be a number (for example 0)
 	Prices         map[string]HotelVendorPrice `json:"prices"`
 	Description    *string                     `json:"description"`
 	Location       HotelLocation               `json:"location"`
@@ -76,6 +76,7 @@ type Hotel struct {
 	NearByFacility []json.RawMessage           `json:"near_by_facility"`
 	Images         []HotelImage                `json:"images"`
 	Facilities     []json.RawMessage           `json:"facilities"`
+	ExternalCode   map[string][]string         `json:"external_code"`
 	ID2            int                         `json:"id2"`
 	ComplianceText string                      `json:"compliance_text"`
 }
@@ -88,7 +89,7 @@ type HotelLocation struct {
 	StateCode   FlexibleString `json:"state_code"`
 	CountryCode string         `json:"country_code"`
 	Country     FlexibleString `json:"country"`
-	Zipcode     string         `json:"zipcode"`
+	Zipcode     FlexibleString `json:"zipcode"` // string, or false when the vendor does not provide one
 }
 
 type HotelImage struct {

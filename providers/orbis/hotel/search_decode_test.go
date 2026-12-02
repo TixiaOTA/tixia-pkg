@@ -20,6 +20,7 @@ func TestSearchResponse_DecodeVendorPriceShapes(t *testing.T) {
 					"id": "2252",
 					"name": "Holiday Inn Atrium",
 					"rating": "4",
+					"external_code": {"dida": ["6840"], "hotelbeds": ["74285"]},
 					"prices": {
 						"HotelBeds": {
 							"last_cache": false,
@@ -36,6 +37,7 @@ func TestSearchResponse_DecodeVendorPriceShapes(t *testing.T) {
 								"currency": "IDR",
 								"message": "",
 								"provider": "hotelbeds",
+								"provider_category": "wholesaler",
 								"cancellation_policies": [{
 									"sequence": 0,
 									"from_date": "2026-12-02",
@@ -191,7 +193,8 @@ func TestSearchResponse_DecodeVendorPriceShapes(t *testing.T) {
 
 	hotel := resp.Result.Response.HotelIDs[0]
 	assert.Equal(t, "2252", hotel.ID)
-	assert.Equal(t, "4", hotel.Rating)
+	assert.Equal(t, "4", hotel.Rating.String())
+	assert.Equal(t, []string{"6840"}, hotel.ExternalCode["dida"])
 	assert.Equal(t, "1516", hotel.Location.StateCode.String())
 	assert.Equal(t, "197", hotel.Location.Country.String())
 	assert.Equal(t, "1.302393", hotel.Lat)
@@ -206,6 +209,7 @@ func TestSearchResponse_DecodeVendorPriceShapes(t *testing.T) {
 	assert.Equal(t, "IDR", hotelBeds.Currency)
 	assert.Equal(t, FlexibleNumber(0), hotelBeds.Prices.Sequence)
 	assert.Equal(t, "hotelbeds", hotelBeds.Prices.Provider)
+	assert.Equal(t, "wholesaler", hotelBeds.Prices.ProviderCategory)
 	assert.Equal(t, FlexibleNumber(-575200), hotelBeds.Prices.Commission)
 	require.Len(t, hotelBeds.Prices.CancellationPolicies, 1)
 	policy := hotelBeds.Prices.CancellationPolicies[0]
@@ -476,4 +480,33 @@ func TestHotelVendorPrice_LastCacheStringFalse(t *testing.T) {
 	cacheDate, cached = price.LastCacheDate()
 	assert.Equal(t, "", cacheDate)
 	assert.True(t, cached)
+}
+
+// TestHotel_NumericRating covers real payloads where a hotel rating is a
+// number (for example 0) instead of a string. One numeric rating used to fail
+// the decode of the entire search response.
+func TestHotel_NumericRating(t *testing.T) {
+	var hotel Hotel
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"id": "82672",
+		"name": "Hotel Mi Bencoolen",
+		"rating": 0,
+		"external_code": {"dida": ["6840"]}
+	}`), &hotel))
+
+	assert.Equal(t, "82672", hotel.ID)
+	assert.Equal(t, "0", hotel.Rating.String())
+	assert.Equal(t, []string{"6840"}, hotel.ExternalCode["dida"])
+}
+
+// TestHotelLocation_BooleanZipcode covers vendors that send false instead of an
+// empty zipcode string.
+func TestHotelLocation_BooleanZipcode(t *testing.T) {
+	var hotel Hotel
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"id": "259557",
+		"location": {"zipcode": false}
+	}`), &hotel))
+
+	assert.Equal(t, "", hotel.Location.Zipcode.String())
 }

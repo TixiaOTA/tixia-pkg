@@ -488,7 +488,8 @@ if providerErr != nil {
 
 See the `models_*.go` files for complete definitions. Key types:
 
-- `SearchRequest` / `SearchResponse` / `Hotel` / `HotelVendorPrice` (`models_search.go`)
+- `SearchRequest` / `SearchResponse` / `Hotel` / `HotelVendorPrice` (`models_search.go`).
+  `Hotel.ExternalCode` maps a vendor to its external hotel codes.
 - `GetDetailsRequest` / `GetDetailsData` / `Price` / `Room` / `NightlyPrice` / `ServiceCharge` / `ServiceChargeSummary` (`models_detail.go`)
 - `CancellationPolicy` (`models_detail.go`): one tolerant union of the search shape and the details/provision shape
 - `ProvisionRequest` / `ProvisionResponse` / `ProvisionData` (`models_provision.go`)
@@ -501,7 +502,9 @@ Orbis is inconsistent about scalar types. The package uses:
 
 - `FlexibleNumber`: number, numeric string, empty string, or null
 - `FlexibleBool`: bool, string (`"true"`, `"False"`, `"0"`, `"1"`), number, or null
-- `FlexibleString`: string, bool, number, or null
+- `FlexibleString`: string, bool, number, or null. Real search payloads return
+  `rating` as a number for some hotels (for example `0`) and `zipcode` as
+  `false`; both are decoded through this type.
 - `IntOrString`: `room.type` as an integer or a descriptive string such as `"ROOM ONLY"`
 - `FlexibleObjectString`: `estimated_currency` as an object or a string
 - `json.RawMessage` + `HotelVendorPrice.LastCacheDate()`: `last_cache` as `false`, a `YYYY-MM-DD` date, or the string `"False"`
@@ -513,7 +516,13 @@ Orbis is inconsistent about scalar types. The package uses:
 - **`search.prices` is a vendor-keyed map.** `get_details.prices` is a flat array. They are modelled separately as `HotelVendorPrice` and `Price`.
 - **`get_details` vs `search_detail`.** The action-list table says `search_detail`, but §3.5 and every sample use `get_details`; this package uses `get_details`.
 - **`child_ages` / `room` types.** The request table says `child_ages` is a string and `room` is a list, but all samples use an integer array and an integer. This package sends `[]int` and `int`.
-- **`rating`, `lat`, `long` are strings** in the API and in this package.
+- **`rating`, `lat`, `long` are strings** in most responses. `rating` can also
+  be a number (`0`), and `zipcode` can be `false`, so both use `FlexibleString`.
+- **`external_code` maps vendor to external hotel codes**, for example
+  `{"dida": ["6840"], "hotelbeds": ["74285"]}`. It is modelled as
+  `Hotel.ExternalCode map[string][]string`.
+- **`provider_category`** (for example `wholesaler`) is present on search and
+  detail prices and is exposed as `Price.ProviderCategory`.
 - **`commission` values are negative** in samples and are kept as returned.
 
 ## Live Integration Tests
@@ -630,7 +639,7 @@ The following items are implemented defensively and must be confirmed against th
 
 1. **`booked` response shape.** The specification documents an empty object `{}` and the real payload is unverified. `BookedResponse` exposes optional `OrderNumber`, `PNR`, and `State` plus `Raw`. `verifyBookedResponse` in `endpoint.go` is a no-op hook marked with a TODO; once the live shape is known, it should require a non-empty order number/PNR and a final state.
 2. **`prices_group_name`.** The detail sample shows only `{...}`. It is decoded as `map[string]json.RawMessage` in `GetDetailsData`.
-3. **Destination lookup.** The response documentation lists `destination_ids`, but the only full sample returns empty `city_ids`, `country_ids`, and `landmark_ids`. Those lists are kept as raw JSON. There is no documented destination-name lookup endpoint yet.
+3. **Destination lookup.** The response documentation lists `destination_ids`, but a real 169-hotel search response returns empty `city_ids`, `country_ids`, and `landmark_ids` and no `destination_ids` at all. Those lists are kept as raw JSON. There is no documented destination-name lookup endpoint yet.
 4. **`search_data` for `booked`.** The table marks it mandatory and names its room count `rooms`, while the booked sample omits it entirely. It is optional here and uses `rooms` when provided.
 5. **`refund_fee` shape.** The text types it as a dict, but the `check_refund_amount` sample returns an array. It is modelled as `[]RefundFee`; `cancel_booking` returns a single object and is modelled as `RefundFee`.
 6. **Charge types beyond the codeset.** Samples include `FARE`, `TAX`, `RAC`, `DISC`, `ROC`, `RACHSP`, `ROCHSP`, `ROCUA`, and `RACUA`, although the codeset documents only three. Charge types are plain strings.

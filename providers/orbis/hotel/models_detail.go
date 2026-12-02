@@ -77,6 +77,7 @@ type Price struct {
 	Currency                string               `json:"currency"`
 	Message                 string               `json:"message"`
 	Provider                string               `json:"provider"`
+	ProviderCategory        string               `json:"provider_category"`
 	CancellationPolicies    []CancellationPolicy `json:"cancellation_policies"`
 	Rooms                   []Room               `json:"rooms"`
 	Availability            string               `json:"availability"`
