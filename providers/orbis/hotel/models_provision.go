@@ -41,6 +41,5 @@ type ProvisionResult struct {
 // the only one accepted by CreateBooking; the search/detail code is not reused.
 type ProvisionData struct {
 	Price
-	ProviderCategory string `json:"provider_category"`
-	HotelName        string `json:"hotel_name"`
+	HotelName string `json:"hotel_name"`
 }

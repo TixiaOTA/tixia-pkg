@@ -45,6 +45,12 @@ func (r GetDetailsRequest) Validate() error {
 type GetDetailsResponse struct {
 	JSONRPC string           `json:"jsonrpc"`
 	Result  GetDetailsResult `json:"result"`
+
+	// Raw is the original JSON-RPC response body. It is not part of the wire
+	// format; GetDetails fills it so callers can re-decode exact decimal
+	// tokens (for example money strings) without issuing another request. It
+	// is nil when the call fails.
+	Raw json.RawMessage `json:"-"`
 }
 
 type GetDetailsResult struct {
@@ -77,6 +83,7 @@ type Price struct {
 	Currency                string               `json:"currency"`
 	Message                 string               `json:"message"`
 	Provider                string               `json:"provider"`
+	ProviderCategory        string               `json:"provider_category"`
 	CancellationPolicies    []CancellationPolicy `json:"cancellation_policies"`
 	Rooms                   []Room               `json:"rooms"`
 	Availability            string               `json:"availability"`
