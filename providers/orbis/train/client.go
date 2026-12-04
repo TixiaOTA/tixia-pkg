@@ -26,6 +26,9 @@ type Config struct {
 }
 
 type Client interface {
+	// SignIn authenticates the configured Train Provider Account and returns
+	// the provider signature for the new session.
+	SignIn(ctx context.Context) (*SignInResponse, *ProviderError)
 	Search(ctx context.Context, request SearchRequest) (*SearchResponse, *ProviderError)
 	GetSeatAvailability(ctx context.Context, signature string, request GetSeatAvailabilityRequest) (*GetSeatAvailabilityResponse, *ProviderError)
 	CommitBooking(ctx context.Context, signature string, request CommitBookingRequest) (*CommitBookingResponse, *ProviderError)
@@ -64,8 +67,15 @@ func New(config Config) (Client, error) {
 	}, nil
 }
 
-// signIn is internal; each search starts a fresh provider session.
-func (c *clientImpl) signIn(ctx context.Context) (*signInResponse, *ProviderError) {
+// SignIn authenticates the configured Train Provider Account without
+// performing a search, booking, or issuance request.
+func (c *clientImpl) SignIn(ctx context.Context) (*SignInResponse, *ProviderError) {
+	return c.signIn(ctx)
+}
+
+// signIn is shared by the public connection test and operations that need a
+// fresh provider session.
+func (c *clientImpl) signIn(ctx context.Context) (*SignInResponse, *ProviderError) {
 	ctx, span, _ := otelpkg.StartSpanWithID(ctx, "provider", "orbis/train", "SignIn")
 	defer span.End()
 
@@ -73,17 +83,30 @@ func (c *clientImpl) signIn(ctx context.Context) (*signInResponse, *ProviderErro
 	timeout := signInTimeout
 	httpResp, err := c.sendRequest(ctx, c.credentials, sessionPath, &headers, client.RequestOptions{Timeout: &timeout})
 	if err != nil {
-		return nil, newProviderError(ErrorInternal, err.Error())
+		return nil, c.signInError(ErrorInternal, err.Error())
 	}
 
-	var resp signInResponse
+	var resp SignInResponse
 	if err := decodeResponse(httpResp, &resp); err != nil {
-		return nil, err
+		return nil, c.signInError(err.Code, err.Message)
 	}
 	if strings.TrimSpace(resp.Result.Response.Signature) == "" {
 		return nil, newProviderError(ErrorInternal, "Orbis signin returned empty signature")
 	}
 	return &resp, nil
+}
+
+func (c *clientImpl) signInError(code ErrorCode, message string) *ProviderError {
+	for _, credential := range []string{
+		c.credentials.User,
+		c.credentials.Password,
+		c.credentials.APIKey,
+	} {
+		if credential != "" {
+			message = strings.ReplaceAll(message, credential, "[REDACTED]")
+		}
+	}
+	return newProviderError(code, message)
 }
 
 // Search signs in before calling the provider, and returns the signature for
