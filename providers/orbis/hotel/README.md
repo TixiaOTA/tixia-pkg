@@ -213,11 +213,26 @@ bookingResp, providerErr := client.CreateBooking(ctx, hotel.CreateBookingRequest
         NationalityCode: "ID",
     },
     SpecialRequest: "Room 1: Non-Smoking; High Floor",
-    Kwargs:         map[string]string{"force_issued": "True"},
+    ForceIssued:    true, // send kwargs.force_issued = "True"
 })
 ```
 
-The documented booked response is `{}`. `CreateBookingResponse.Result.Response` therefore exposes optional `OrderNumber`, `PNR`, and `State` fields plus a `Raw map[string]json.RawMessage`. A missing `order_number` is never treated as a failure. See [Pending live API verification](#pending-live-api-verification).
+`ForceIssued` asks the vendor to issue the reservation during `booked` instead of leaving it held. It is the typed form of the undocumented `kwargs.force_issued = "True"` flag from the API sample; `hotel.KwargForceIssued` and `hotel.KwargForceIssuedValue` name the raw key and value if you need to set it through `Kwargs`. When both are set, `ForceIssued` wins.
+
+The live `booked` response is the full reservation object, the same shape returned by `get_summary_booking`. `CreateBookingResponse.Result.Response` is a `BookedResponse` (an embedded `BookingData`) that exposes the modelled reservation fields plus `Raw map[string]json.RawMessage`.
+
+`CreateBooking` returns a provider error when the response has no `order_number`, but still returns the decoded response so the caller can reconcile. A PNR is not required: while a booking is `halt_booked`, Orbis leaves the top-level `pnr` empty and uses `"0"` in `provider_bookings`; use `VendorPNR()` once the reservation is issued.
+
+```go
+booking := bookingResp.Result.Response
+log.Printf("booked: %s state=%s", booking.OrderNumber, booking.State)
+// booked: RESV.2612074301267 state=halt_booked
+
+if booking.IsHalted() {
+    // Created but held for review: poll GetBookingSummary with
+    // booking.OrderNumber once the vendor issues a PNR.
+}
+```
 
 ### Get Booking Summary
 
@@ -493,7 +508,7 @@ See the `models_*.go` files for complete definitions. Key types:
 - `GetDetailsRequest` / `GetDetailsData` / `Price` / `Room` / `NightlyPrice` / `ServiceCharge` / `ServiceChargeSummary` (`models_detail.go`)
 - `CancellationPolicy` (`models_detail.go`): one tolerant union of the search shape and the details/provision shape
 - `ProvisionRequest` / `ProvisionResponse` / `ProvisionData` (`models_provision.go`)
-- `CreateBookingRequest` / `BookedResponse` / `GetBookingSummaryData` (`models_booking.go`)
+- `CreateBookingRequest` / `BookedResponse` / `BookingData` (`models_booking.go`)
 - `CheckRefundAmountRequest` / `CancelBookingRequest` / `RefundFee` (`models_refund.go`)
 
 `SearchResponse.Raw` and `GetDetailsResponse.Raw` (both `json:"-"`) hold the original JSON-RPC response body for successful `Search` and `GetDetails` calls. Use them to re-decode exact decimal tokens, such as `232.08`, that `FlexibleNumber` has already converted to `float64`; `Raw` is nil when the call fails.
@@ -526,6 +541,15 @@ Orbis is inconsistent about scalar types. The package uses:
 - **`provider_category`** (for example `wholesaler`) is present on search and
   detail prices and is exposed as `Price.ProviderCategory`.
 - **`commission` values are negative** in samples and are kept as returned.
+- **`force_issued` is only in the sample.** The `booked` request table does not
+  document `kwargs`, but the sample sends `{"force_issued": "True"}` to issue the
+  reservation immediately. It is exposed as the typed `ForceIssued` field and the
+  `KwargForceIssued` key; the value sent is the string `"True"`.
+- **`booked` returns the reservation, not `{}`.** The live payload matches
+  `get_summary_booking`, including `hotel_rooms`, `provider_bookings`, and
+  `user_context`. While a booking is `halt_booked`, the top-level `pnr` is empty,
+  `provider_bookings[].pnr` is `"0"`, and `provider_bookings[].total_price` is
+  `0`.
 
 ## Live Integration Tests
 
@@ -555,7 +579,6 @@ through a local proxy.
 | `ORBIS_ISSUED_NAME` | no | - | Vendor PNR for the existing booking |
 | `ORBIS_PROVIDER` | no | - | Vendor code for the existing booking |
 | `ORBIS_ENABLE_BOOKING` | no | `false` | Creates a **real** reservation |
-| `ORBIS_STRICT_BOOKED` | no | `false` | Fails when `booked` has no order number/PNR |
 | `ORBIS_PASSENGERS_JSON` | no | `testdata/live_booking.json` | JSON array of `BookedPassenger`; overrides the fixture |
 | `ORBIS_CONTACT_JSON` | no | `testdata/live_booking.json` | JSON array of `BookedContact`; overrides the fixture |
 | `ORBIS_BOOKER_JSON` | no | fixture booker or first contact | `BookedContact` object; overrides the fixture |
@@ -590,13 +613,11 @@ request and response payloads:
 
 This is how the still-unverified payloads are meant to be confirmed:
 
-- `booked` response shape: inspect `*_booked.json`. Once the real fields are
-  known, implement `verifyBookedResponse` in `endpoint.go`.
 - `prices_group_name`: inspect `*_get_details.json` and the logged keys.
 - Destination lists: inspect `*_search.json` (`city_ids`, `country_ids`,
   `destination_ids`, `landmark_ids`).
-- Booking states for polling: the test calls `get_summary_booking` when
-  `booked` returns an order number and PNR.
+- Booking states for polling: the booked response confirms `halt_booked`; the
+  test calls `get_summary_booking` once a vendor PNR exists.
 
 ### Booking verification (creates a real reservation)
 
@@ -619,9 +640,9 @@ go test -tags=integration ./providers/orbis/hotel \
 ```
 
 The booking is created with the `price_code` returned by `provision`, exactly
-like the `BookHotel` usecase. When `booked` returns an order number and PNR, the
-test immediately calls `GetBookingSummary` and the read-only
-`CheckRefundAmount` simulation.
+like the `BookHotel` usecase. When `booked` returns a vendor PNR, the test
+immediately calls `GetBookingSummary` and the read-only `CheckRefundAmount`
+simulation. A `halt_booked` reservation has no PNR yet, so that step is skipped.
 
 ### Verify an existing booking
 
@@ -641,14 +662,13 @@ Call `CancelBooking` explicitly only after the refund quote has been reviewed.
 
 The following items are implemented defensively and must be confirmed against the live API before strict enforcement:
 
-1. **`booked` response shape.** The specification documents an empty object `{}` and the real payload is unverified. `BookedResponse` exposes optional `OrderNumber`, `PNR`, and `State` plus `Raw`. `verifyBookedResponse` in `endpoint.go` is a no-op hook marked with a TODO; once the live shape is known, it should require a non-empty order number/PNR and a final state.
-2. **`prices_group_name`.** The detail sample shows only `{...}`. It is decoded as `map[string]json.RawMessage` in `GetDetailsData`.
-3. **Destination lookup.** The response documentation lists `destination_ids`, but a real 169-hotel search response returns empty `city_ids`, `country_ids`, and `landmark_ids` and no `destination_ids` at all. Those lists are kept as raw JSON. There is no documented destination-name lookup endpoint yet.
-4. **`search_data` for `booked`.** The table marks it mandatory and names its room count `rooms`, while the booked sample omits it entirely. It is optional here and uses `rooms` when provided.
-5. **`refund_fee` shape.** The text types it as a dict, but the `check_refund_amount` sample returns an array. It is modelled as `[]RefundFee`; `cancel_booking` returns a single object and is modelled as `RefundFee`.
-6. **Charge types beyond the codeset.** Samples include `FARE`, `TAX`, `RAC`, `DISC`, `ROC`, `RACHSP`, `ROCHSP`, `ROCUA`, and `RACUA`, although the codeset documents only three. Charge types are plain strings.
-7. **`payment_acquirer_fee`, `hcn`, and `customer_parent_ext_field` placement.** The summary sample's indentation is ambiguous; they are modelled at the top level of `GetBookingSummaryData`.
-8. **Booking status polling.** `BookHotel` does not yet poll `GetBookingSummary` because the terminal states and the booked response shape are unverified. A TODO marks the intended extension point.
+1. **`prices_group_name`.** The detail sample shows only `{...}`. It is decoded as `map[string]json.RawMessage` in `GetDetailsData`.
+2. **Destination lookup.** The response documentation lists `destination_ids`, but a real 169-hotel search response returns empty `city_ids`, `country_ids`, and `landmark_ids` and no `destination_ids` at all. Those lists are kept as raw JSON. There is no documented destination-name lookup endpoint yet.
+3. **`search_data` for `booked`.** The table marks it mandatory and names its room count `rooms`, while the booked sample omits it entirely. It is optional here and uses `rooms` when provided.
+4. **`refund_fee` shape.** The text types it as a dict, but the `check_refund_amount` sample returns an array. It is modelled as `[]RefundFee`; `cancel_booking` returns a single object and is modelled as `RefundFee`.
+5. **Charge types beyond the codeset.** Samples include `FARE`, `TAX`, `RAC`, `DISC`, `ROC`, `RACHSP`, `ROCHSP`, `ROCUA`, and `RACUA`, although the codeset documents only three. Charge types are plain strings.
+6. **`payment_acquirer_fee`, `hcn`, and `customer_parent_ext_field` placement.** The summary sample's indentation is ambiguous; they are modelled at the top level of `BookingData`.
+7. **Booking state values.** `halt_booked` and `issued` are confirmed live. `BookHotel` does not poll: a halted reservation needs a later `GetBookingSummary` once the vendor issues a PNR. Other terminal states are still unverified.
 
 ## Examples
 
@@ -720,11 +740,15 @@ func main() {
         log.Fatal(err)
     }
 
-    if booking.Booking.Result.Response.OrderNumber != "" {
-        log.Printf("booked: %s", booking.Booking.Result.Response.OrderNumber)
-    } else {
-        // The live booked response is not verified yet; reconcile explicitly.
-        log.Printf("booked response raw: %v", booking.Booking.Result.Response.Raw)
+    reservation := booking.Reservation()
+    if reservation == nil {
+        log.Fatal("booked returned no reservation")
+    }
+
+    log.Printf("booked: %s state=%s", reservation.OrderNumber, reservation.State)
+    if reservation.IsHalted() {
+        // Created but held for review. Poll GetBookingSummary with
+        // reservation.OrderNumber once the vendor issues a PNR.
     }
 }
 ```

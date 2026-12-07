@@ -2,6 +2,7 @@ package hotel
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/TixiaOTA/tixia-pkg/http/client"
@@ -293,15 +294,24 @@ func (c *clientImpl) CreateBooking(ctx context.Context, req CreateBookingRequest
 	return &resp, nil
 }
 
-// verifyBookedResponse is the hook for post-booked consistency checks.
-//
-// TODO(live-api): the specification documents the booked response as `{}` and
-// the real payload has not been verified against the live API. Once it is,
-// require the documented order number/PNR and a successful state here. The
-// structure is intentionally permissive for now so a missing order_number
-// never fails a booking that the provider may have accepted.
+// verifyBookedResponse confirms that the provider actually created a
+// reservation. The live booked response is the full reservation object, so an
+// accepted booking always carries an order number. PNR is deliberately not
+// required: Orbis leaves the top-level pnr empty while the booking is
+// halt_booked and only exposes the vendor code later. Use BookingData.VendorPNR
+// when a PNR is needed.
 func verifyBookedResponse(resp *CreateBookingResponse) *ProviderError {
-	_ = resp
+	if resp == nil {
+		return newProviderError(ErrorInternal, "Orbis hotel booked returned no response")
+	}
+
+	booking := resp.Result.Response
+	if strings.TrimSpace(booking.OrderNumber) == "" {
+		return newProviderError(ErrorInternal, "Orbis hotel booked returned no order_number; reconcile with get_summary_booking")
+	}
+	if message := strings.TrimSpace(booking.ErrorMsg.String()); message != "" {
+		return newProviderError(ErrorInternal, fmt.Sprintf("Orbis hotel booked failed: %s", message))
+	}
 	return nil
 }
 

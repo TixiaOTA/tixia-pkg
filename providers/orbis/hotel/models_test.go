@@ -2,6 +2,8 @@ package hotel
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -166,6 +168,54 @@ func TestCancellationPolicyUnion(t *testing.T) {
 	})
 }
 
+func TestCreateBookingRequest_ForceIssuedKwarg(t *testing.T) {
+	encode := func(t *testing.T, req CreateBookingRequest) map[string]json.RawMessage {
+		t.Helper()
+		data, err := json.Marshal(req)
+		require.NoError(t, err)
+
+		var body map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(data, &body))
+		return body
+	}
+
+	t.Run("adds the provider string flag", func(t *testing.T) {
+		req := validCreateBookingRequest()
+		req.ForceIssued = true
+
+		body := encode(t, req)
+		require.Contains(t, body, "kwargs")
+		assert.NotContains(t, body, KwargForceIssued, "ForceIssued must be sent inside kwargs")
+
+		var kwargs map[string]string
+		require.NoError(t, json.Unmarshal(body["kwargs"], &kwargs))
+		assert.Equal(t, map[string]string{KwargForceIssued: "True"}, kwargs)
+	})
+
+	t.Run("typed field overrides a raw kwarg", func(t *testing.T) {
+		req := validCreateBookingRequest()
+		req.ForceIssued = true
+		req.Kwargs = map[string]string{KwargForceIssued: "False", "other": "value"}
+
+		var kwargs map[string]string
+		require.NoError(t, json.Unmarshal(encode(t, req)["kwargs"], &kwargs))
+		assert.Equal(t, "True", kwargs[KwargForceIssued])
+		assert.Equal(t, "value", kwargs["other"])
+	})
+
+	t.Run("false leaves kwargs untouched", func(t *testing.T) {
+		req := validCreateBookingRequest()
+		req.Kwargs = map[string]string{KwargForceIssued: "False"}
+
+		var kwargs map[string]string
+		require.NoError(t, json.Unmarshal(encode(t, req)["kwargs"], &kwargs))
+		assert.Equal(t, "False", kwargs[KwargForceIssued])
+
+		body := encode(t, validCreateBookingRequest())
+		assert.NotContains(t, body, "kwargs", "empty kwargs must stay omitted")
+	})
+}
+
 func TestBookedResponse_EmptyObject(t *testing.T) {
 	const payload = `{"jsonrpc":"2.0","id":null,"result":{"error_code":0,"error_msg":"","response":{}}}`
 
@@ -173,8 +223,45 @@ func TestBookedResponse_EmptyObject(t *testing.T) {
 	require.Nil(t, parseResponseBody([]byte(payload), &resp))
 	assert.Empty(t, resp.Result.Response.OrderNumber)
 	assert.Empty(t, resp.Result.Response.PNR)
-	assert.NotNil(t, resp.Result.Response.Raw)
+	assert.Empty(t, resp.Result.Response.State)
 	assert.Empty(t, resp.Result.Response.Raw)
+}
+
+func TestBookedResponse_HaltedReservation(t *testing.T) {
+	payload, err := os.ReadFile(filepath.Join("testdata", "booked_halt_response.json"))
+	require.NoError(t, err)
+
+	var resp CreateBookingResponse
+	require.Nil(t, parseResponseBody(payload, &resp))
+
+	booking := resp.Result.Response
+	assert.Equal(t, "RESV.2612074301267", booking.OrderNumber)
+	assert.Equal(t, "", booking.PNR)
+	assert.Equal(t, BookingStateHalt, booking.State)
+	assert.Equal(t, "Halt", booking.StateDescription)
+	assert.True(t, booking.IsHalted())
+	assert.False(t, booking.IsIssued())
+	assert.Equal(t, FlexibleNumber(5526226), booking.Total)
+	assert.Equal(t, "IDR", booking.Currency)
+
+	// The vendor PNR is not issued while the booking is halted and "0" is a
+	// placeholder, so VendorPNR must not surface it.
+	require.Len(t, booking.ProviderBookings, 1)
+	assert.Equal(t, "0", booking.ProviderBookings[0].PNR)
+	assert.Equal(t, "", booking.VendorPNR())
+	assert.Equal(t, "Dida Hotel Vendor", booking.ProviderBookings[0].ProviderName)
+	assert.Equal(t, "A8", booking.ProviderBookings[0].ProviderAlias)
+
+	// Orbis sends booleans for fields that are strings when present.
+	require.Len(t, booking.HotelRooms, 1)
+	assert.Equal(t, FlexibleString(""), booking.HotelRooms[0].ProvIssuedCode)
+	assert.Equal(t, FlexibleString(""), booking.HotelRooms[0].ProvBookingCode)
+	assert.Equal(t, "4470466409344520536", booking.HotelRooms[0].RoomVendorCode)
+	assert.Equal(t, FlexibleString(""), booking.IssuedBy)
+
+	// Raw keeps fields that are not modelled.
+	require.Contains(t, booking.Raw, "sid_booked")
+	require.Contains(t, booking.Raw, "hotel_rooms")
 }
 
 func TestBookedResponse_WithOptionalFields(t *testing.T) {
@@ -190,7 +277,22 @@ func TestBookedResponse_WithOptionalFields(t *testing.T) {
 	assert.Equal(t, "RESV.2609232401195", resp.Result.Response.OrderNumber)
 	assert.Equal(t, "1879406431", resp.Result.Response.PNR)
 	assert.Equal(t, "issued", resp.Result.Response.State)
+	assert.True(t, resp.Result.Response.IsIssued())
 	require.Contains(t, resp.Result.Response.Raw, "extra_field")
+}
+
+func TestBookingData_VendorPNR(t *testing.T) {
+	booking := BookingData{
+		ProviderBookings: []SummaryProviderBooking{
+			{PNR: ""},
+			{PNR: "0"},
+			{PNR: "1879406431"},
+			{PNR: "9999"},
+		},
+	}
+	assert.Equal(t, "1879406431", booking.VendorPNR())
+
+	assert.Equal(t, "", BookingData{}.VendorPNR())
 }
 
 func TestGetBookingSummaryResponse_Decode(t *testing.T) {
