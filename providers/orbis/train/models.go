@@ -55,16 +55,15 @@ type BasicResult struct {
 	ErrorMsg  string    `json:"error_msg"`
 }
 
-type signInResponse struct {
-	JSONRPC string       `json:"jsonrpc"`
-	Result  signInResult `json:"result"`
-}
-
-type signInResult struct {
-	BasicResult
-	Response struct {
-		Signature string `json:"signature"`
-	} `json:"response"`
+// SignInResponse contains the result of authenticating with Orbis Train.
+type SignInResponse struct {
+	JSONRPC string `json:"jsonrpc"`
+	Result  struct {
+		BasicResult
+		Response struct {
+			Signature string `json:"signature"`
+		} `json:"response"`
+	} `json:"result"`
 }
 
 // SearchRequest contains provider search parameters. The client obtains
