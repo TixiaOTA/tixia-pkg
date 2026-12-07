@@ -1,0 +1,40 @@
+{
+  "passengers": [
+    {
+      "pax_type": "ADT",
+      "first_name": "BUDI",
+      "last_name": "SANTOSO",
+      "title": "MR",
+      "nationality_code": "ID",
+      "identity_country_of_issued_code": "ID"
+    },
+    {
+      "pax_type": "ADT",
+      "first_name": "SITI",
+      "last_name": "RAHAYU",
+      "title": "MS",
+      "nationality_code": "ID",
+      "identity_country_of_issued_code": "ID"
+    }
+  ],
+  "contact": [
+    {
+      "title": "MR",
+      "first_name": "BUDI",
+      "last_name": "SANTOSO",
+      "email": "integration.test@example.com",
+      "calling_code": "62",
+      "mobile": "81234567890",
+      "nationality_code": "ID"
+    }
+  ],
+  "booker": {
+    "title": "MR",
+    "first_name": "BUDI",
+    "last_name": "SANTOSO",
+    "email": "integration.test@example.com",
+    "calling_code": "62",
+    "mobile": "81234567890",
+    "nationality_code": "ID"
+  }
+}

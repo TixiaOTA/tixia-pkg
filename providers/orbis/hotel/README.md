@@ -550,15 +550,15 @@ through a local proxy.
 | `ORBIS_CHILD` | no | `0` | Children per room |
 | `ORBIS_ROOM` | no | `1` | Room count |
 | `ORBIS_NATIONALITY` | no | `SG` | ISO-2 nationality |
-| `ORBIS_DUMP_DIR` | no | `/tmp/opencode/orbis-hotel-live/<timestamp>` | Dump directory |
+| `ORBIS_DUMP_DIR` | no | `/tmp/orbis-hotel-live/<timestamp>` | Dump directory |
 | `ORBIS_ORDER_NUMBER` | no | - | Verifies an existing booking |
 | `ORBIS_ISSUED_NAME` | no | - | Vendor PNR for the existing booking |
 | `ORBIS_PROVIDER` | no | - | Vendor code for the existing booking |
 | `ORBIS_ENABLE_BOOKING` | no | `false` | Creates a **real** reservation |
 | `ORBIS_STRICT_BOOKED` | no | `false` | Fails when `booked` has no order number/PNR |
-| `ORBIS_PASSENGERS_JSON` | when booking | - | JSON array of `BookedPassenger` |
-| `ORBIS_CONTACT_JSON` | when booking | - | JSON array of `BookedContact` |
-| `ORBIS_BOOKER_JSON` | no | first contact | `BookedContact` object |
+| `ORBIS_PASSENGERS_JSON` | no | `testdata/live_booking.json` | JSON array of `BookedPassenger`; overrides the fixture |
+| `ORBIS_CONTACT_JSON` | no | `testdata/live_booking.json` | JSON array of `BookedContact`; overrides the fixture |
+| `ORBIS_BOOKER_JSON` | no | fixture booker or first contact | `BookedContact` object; overrides the fixture |
 | `ORBIS_SPECIAL_REQUEST` | no | - | Free-text special request |
 | `ORBIS_BOOKING_KWARGS_JSON` | no | - | Extra `kwargs` map, e.g. `{"force_issued":"True"}` |
 
@@ -600,15 +600,17 @@ This is how the still-unverified payloads are meant to be confirmed:
 
 ### Booking verification (creates a real reservation)
 
+Booking identities come from
+[`testdata/live_booking.json`](testdata/live_booking.json): two adults plus a
+contact/booker with a placeholder `example.com` email. Edit that file to change
+the names, nationality, or contact details for the dev environment.
+
+`ORBIS_PASSENGERS_JSON`, `ORBIS_CONTACT_JSON`, and `ORBIS_BOOKER_JSON` override
+the fixture when set. The passenger count must equal
+`ORBIS_ADULT + ORBIS_CHILD`; the test fails before calling `booked` otherwise.
+
 ```bash
 export ORBIS_ENABLE_BOOKING=1
-export ORBIS_PASSENGERS_JSON='[
-  {"pax_type":"ADT","first_name":"FIRMAN","last_name":"KASLANA","title":"MR","nationality_code":"ID","identity_country_of_issued_code":"ID"},
-  {"pax_type":"ADT","first_name":"CHATERINA","last_name":"AIKO","title":"MS","nationality_code":"ID","identity_country_of_issued_code":"ID"}
-]'
-export ORBIS_CONTACT_JSON='[
-  {"title":"MR","first_name":"VINCENT","last_name":"KASLANA","email":"vincent@example.com","calling_code":"62","mobile":"85645198198","nationality_code":"ID"}
-]'
 # Mirrors the documented booked sample.
 export ORBIS_BOOKING_KWARGS_JSON='{"force_issued":"True"}'
 
