@@ -59,14 +59,21 @@ func (u *Usecase) BookHotel(ctx context.Context, req BookHotelRequest) (*BookHot
 		SpecialRequest: req.SpecialRequest,
 		SearchData:     req.SearchData,
 		Kwargs:         req.Kwargs,
+		ForceIssued:    req.ForceIssued,
 	})
 	if bookingErr != nil {
+		// A rejected booking returns no response, but a booked response that
+		// cannot be verified is still returned so the caller can reconcile.
+		if bookingResp != nil {
+			return &BookHotelResponse{Provision: provisionResp, Booking: bookingResp}, bookingErr
+		}
 		return nil, bookingErr
 	}
 
-	// TODO(live-api): poll GetBookingSummary until the reservation reaches a
-	// final state. The booked response shape is not verified yet, so callers
-	// currently reconcile with GetBookingSummary themselves.
+	// The booked response is already the reservation snapshot (the same shape
+	// as get_summary_booking). A halt_booked reservation has no vendor PNR yet,
+	// so callers that need a final state poll GetBookingSummary with
+	// BookHotelResponse.Reservation().OrderNumber.
 	return &BookHotelResponse{
 		Provision: provisionResp,
 		Booking:   bookingResp,

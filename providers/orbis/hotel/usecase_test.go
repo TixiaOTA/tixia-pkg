@@ -97,6 +97,24 @@ func TestBookHotel_UsesProvisionedPriceCode(t *testing.T) {
 	assert.Equal(t, "2252", fake.createReq.HotelCode)
 }
 
+func TestBookHotel_ForwardsForceIssued(t *testing.T) {
+	fake := &fakeHotelClient{
+		provisionResp: &ProvisionResponse{
+			Result: ProvisionResult{Response: ProvisionData{Price: Price{PriceCode: "new-code"}}},
+		},
+		createResp: &CreateBookingResponse{},
+	}
+
+	req := validBookHotelRequest()
+	req.ForceIssued = true
+	req.Kwargs = map[string]string{KwargForceIssued: "False"}
+
+	_, err := NewUsecase(fake).BookHotel(context.Background(), req)
+	require.NoError(t, err)
+	assert.True(t, fake.createReq.ForceIssued)
+	assert.Equal(t, "False", fake.createReq.Kwargs[KwargForceIssued])
+}
+
 func TestBookHotel_ProvisionErrorStopsBeforeBooking(t *testing.T) {
 	fake := &fakeHotelClient{
 		provisionErr: newProviderError(PriceChanged, "Price Changed"),
@@ -133,6 +151,38 @@ func TestBookHotel_CreateError(t *testing.T) {
 	require.NotNil(t, err)
 	assert.Equal(t, FailedTransaction, err.(*ProviderError).Code)
 	assert.Equal(t, 1, fake.createCalls)
+}
+
+func TestBookHotel_UnverifiedBookingIsReturnedForReconciliation(t *testing.T) {
+	fake := &fakeHotelClient{
+		provisionResp: &ProvisionResponse{
+			Result: ProvisionResult{Response: ProvisionData{Price: Price{PriceCode: "new-code"}}},
+		},
+		createResp: &CreateBookingResponse{},
+		createErr:  newProviderError(ErrorInternal, "no order_number"),
+	}
+
+	response, err := NewUsecase(fake).BookHotel(context.Background(), validBookHotelRequest())
+	require.NotNil(t, response, "a booked response that failed verification must be returned")
+	require.NotNil(t, response.Provision)
+	require.NotNil(t, response.Booking)
+	require.NotNil(t, err)
+	assert.Nil(t, response.Reservation(), "a response without an order number has no reservation")
+}
+
+func TestBookHotelResponse_Reservation(t *testing.T) {
+	assert.Nil(t, BookHotelResponse{}.Reservation())
+	assert.Nil(t, BookHotelResponse{Booking: &CreateBookingResponse{}}.Reservation())
+
+	var response BookHotelResponse
+	response.Booking = &CreateBookingResponse{}
+	response.Booking.Result.Response.OrderNumber = "RESV.2612074301267"
+	response.Booking.Result.Response.State = BookingStateHalt
+
+	reservation := response.Reservation()
+	require.NotNil(t, reservation)
+	assert.Equal(t, "RESV.2612074301267", reservation.OrderNumber)
+	assert.True(t, reservation.IsHalted())
 }
 
 func TestBookHotel_InvalidRequestDoesNotCallProvider(t *testing.T) {

@@ -1,0 +1,147 @@
+{
+  "jsonrpc": "2.0",
+  "id": null,
+  "result": {
+    "error_code": 0,
+    "error_msg": "",
+    "response": {
+      "ADT": 2,
+      "CHD": 0,
+      "INF": 0,
+      "YCD": 0,
+      "agent_id": 243,
+      "agent_name": "Booking Tixia",
+      "agent_nta": 5315436.0,
+      "agent_seq_id": "BO.0544048",
+      "agent_type_name": "Agent BTBO",
+      "book_id": 1265,
+      "booked_by": "Tixia API",
+      "booked_date": "2026-12-07 06:24:46",
+      "cancel_by": false,
+      "cancel_date": "",
+      "cancellation_policy": [],
+      "checkin_date": "2027-01-06",
+      "checkout_date": "2027-01-08",
+      "currency": "IDR",
+      "customer_parent_ext_field": {},
+      "error_msg": false,
+      "hcn": "",
+      "hold_date": "2026-12-07 06:34:41",
+      "hotel_address": "317 Outram Road, 169075 Singapore",
+      "hotel_city_name": "Singapore",
+      "hotel_country_code": "SG",
+      "hotel_country_name": "Singapore",
+      "hotel_name": "Holiday Inn Atrium",
+      "hotel_phone": "+6567330188",
+      "hotel_rating": "4",
+      "hotel_rooms": [
+        {
+          "prov_issued_code": false,
+          "prov_booking_code": false,
+          "provider": "dida",
+          "dates": [
+            {
+              "date": "2027-01-06 00:00:00",
+              "currency": "IDR",
+              "sale_price": 2763113.0,
+              "meal_type": "RO"
+            },
+            {
+              "date": "2027-01-07 00:00:00",
+              "currency": "IDR",
+              "sale_price": 2763113.0,
+              "meal_type": "RO"
+            }
+          ],
+          "room_name": "1 Double 1 Single Standard",
+          "room_vendor_code": "4470466409344520536",
+          "room_type": "1",
+          "room_rate": 5526226.0,
+          "person": 2,
+          "currency": "IDR",
+          "meal_type": "RO",
+          "extra_bed": 0,
+          "supplements": ""
+        }
+      ],
+      "images": [],
+      "invoice_lines": [],
+      "invoices": [],
+      "is_agent": true,
+      "is_force_issued": false,
+      "is_halt_process": false,
+      "issued_by": false,
+      "issued_date": "",
+      "issued_request_status": "none",
+      "order_number": "RESV.2612074301267",
+      "passengers": [
+        {
+          "name": "BUDI SANTOSO",
+          "first_name": "BUDI",
+          "last_name": "SANTOSO",
+          "gender": "male",
+          "title": "MR",
+          "nationality_code": "ID",
+          "sequence": 0,
+          "is_valid_identity": true,
+          "description_file_url": false,
+          "description": false,
+          "sale_service_charges": {},
+          "service_charge_details": [],
+          "fees": []
+        }
+      ],
+      "payment_acquirer_fee": 0,
+      "payment_acquirer_number": {},
+      "pnr": "",
+      "provider_bookings": [
+        {
+          "rooms": [
+            {
+              "prov_issued_code": false,
+              "prov_booking_code": false,
+              "provider": "dida",
+              "room_vendor_code": "4470466409344520536",
+              "room_rate": 5526226.0,
+              "person": 2,
+              "currency": "IDR",
+              "meal_type": "RO",
+              "extra_bed": 0,
+              "supplements": ""
+            }
+          ],
+          "provider_name": "Dida Hotel Vendor",
+          "provider_code": "dida",
+          "provider": "dida",
+          "provider_alias": "A8",
+          "state": "draft",
+          "state_description": "New",
+          "hotel_name": "Holiday Inn Atrium",
+          "hotel_city": "Singapore",
+          "checkin_date": "2027-01-06",
+          "checkout_date": "2027-01-08",
+          "pnr": "0",
+          "hcn": false,
+          "error_msg": false,
+          "currency": "IDR",
+          "total_price": 0.0,
+          "hold_date": "2026-12-07 06:24:44"
+        }
+      ],
+      "provider_type": "hotel",
+      "reconcile_state": "not_reconciled",
+      "room_count": 1,
+      "sid_booked": "8761ff5969354188bace668b6eb3a8fd",
+      "signature_booked": "8761ff5969354188bace668b6eb3a8fd",
+      "special_request": "No Special Request",
+      "state": "halt_booked",
+      "state_description": "Halt",
+      "total": 5526226.0,
+      "uid_booked": 1414,
+      "uname_booked": "Tixia API",
+      "use_point": false,
+      "voucher_discount": 0,
+      "voucher_reference": false
+    }
+  }
+}

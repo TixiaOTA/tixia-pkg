@@ -82,7 +82,6 @@ type liveConfig struct {
 	nationality string
 
 	enableBooking bool
-	strictBooked  bool
 	passengers    []BookedPassenger
 	contact       []BookedContact
 	booker        BookedContact
@@ -333,31 +332,33 @@ func runLiveFlow(t *testing.T, ctx context.Context, client Client, cfg liveConfi
 	raw, _ := json.MarshalIndent(bookingResp.Result.Response.Raw, "", "  ")
 	t.Logf("booked raw response:\n%s", raw)
 
-	orderNumber := firstNonEmpty(
-		bookingResp.Result.Response.OrderNumber,
-		bookedString(bookingResp.Result.Response.Raw, "order_number", "order_no", "reservation_number", "booking_code", "book_id"),
+	booking := bookingResp.Result.Response
+	t.Logf(
+		"booked: order_number=%q pnr=%q vendor_pnr=%q state=%q (%s) total=%v %s",
+		booking.OrderNumber,
+		booking.PNR,
+		booking.VendorPNR(),
+		booking.State,
+		booking.StateDescription,
+		float64(booking.Total),
+		booking.Currency,
 	)
-	pnr := firstNonEmpty(
-		bookingResp.Result.Response.PNR,
-		bookedString(bookingResp.Result.Response.Raw, "pnr", "issued_name", "vendor_booking_code", "prov_booking_code"),
-	)
-	state := firstNonEmpty(
-		bookingResp.Result.Response.State,
-		bookedString(bookingResp.Result.Response.Raw, "state", "status"),
-	)
-	t.Logf("booked: order_number=%q pnr=%q state=%q", orderNumber, pnr, state)
 
-	if orderNumber == "" || pnr == "" {
-		message := "PENDING: booked did not expose order_number and pnr; inspect the dump and then implement verifyBookedResponse"
-		if cfg.strictBooked {
-			t.Fatalf("%s (ORBIS_STRICT_BOOKED=1)", message)
-		}
-		t.Logf("%s", message)
+	// A halted reservation is created but has no vendor PNR yet, so the
+	// summary/refund flow (which needs issued_name) is not available.
+	if booking.IsHalted() {
+		t.Logf("booking is halted: the vendor PNR is issued later; skipping summary and refund")
+		return
+	}
+
+	pnr := firstNonEmpty(booking.PNR, booking.VendorPNR())
+	if pnr == "" {
+		t.Logf("booking has no PNR yet (state=%q); skipping summary and refund", booking.State)
 		return
 	}
 
 	bookingProvider := firstNonEmpty(provisioned.Provider, price.Provider, cfg.provider)
-	runSummaryAndRefund(t, ctx, client, signature, orderNumber, pnr, bookingProvider)
+	runSummaryAndRefund(t, ctx, client, signature, booking.OrderNumber, pnr, bookingProvider)
 }
 
 func runSummaryAndRefund(t *testing.T, ctx context.Context, client Client, signature, orderNumber, issuedName, provider string) {
@@ -435,7 +436,6 @@ func loadLiveConfig(t *testing.T) liveConfig {
 		room:          liveInt("ORBIS_ROOM", 1),
 		nationality:   liveEnv("ORBIS_NATIONALITY", "SG"),
 		enableBooking: liveBool("ORBIS_ENABLE_BOOKING"),
-		strictBooked:  liveBool("ORBIS_STRICT_BOOKED"),
 		specialReq:    os.Getenv("ORBIS_SPECIAL_REQUEST"),
 		orderNumber:   os.Getenv("ORBIS_ORDER_NUMBER"),
 		issuedName:    os.Getenv("ORBIS_ISSUED_NAME"),
@@ -563,28 +563,6 @@ func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
 			return value
-		}
-	}
-	return ""
-}
-
-// bookedString extracts a scalar from the untyped booked response. Numeric and
-// string values are supported because the real shape is still unknown.
-func bookedString(raw map[string]json.RawMessage, keys ...string) string {
-	for _, key := range keys {
-		value, ok := raw[key]
-		if !ok || len(value) == 0 || string(value) == "null" {
-			continue
-		}
-
-		var asString string
-		if err := json.Unmarshal(value, &asString); err == nil {
-			return strings.TrimSpace(asString)
-		}
-
-		var asNumber json.Number
-		if err := json.Unmarshal(value, &asNumber); err == nil {
-			return asNumber.String()
 		}
 	}
 	return ""
@@ -879,27 +857,6 @@ func TestRecordingProxyRedactsSignIn(t *testing.T) {
 		if !strings.Contains(string(dump), expected) {
 			t.Errorf("dump is missing %q: %s", expected, dump)
 		}
-	}
-}
-
-func TestBookedString(t *testing.T) {
-	raw := map[string]json.RawMessage{
-		"order_number": json.RawMessage(`12345`),
-		"pnr":          json.RawMessage(`"ABC123"`),
-		"state":        json.RawMessage(`null`),
-	}
-
-	if got := bookedString(raw, "order_number"); got != "12345" {
-		t.Errorf("numeric order_number: got %q", got)
-	}
-	if got := bookedString(raw, "pnr"); got != "ABC123" {
-		t.Errorf("string pnr: got %q", got)
-	}
-	if got := bookedString(raw, "state", "missing"); got != "" {
-		t.Errorf("null state: got %q", got)
-	}
-	if got := bookedString(raw, "missing"); got != "" {
-		t.Errorf("missing key: got %q", got)
 	}
 }
 

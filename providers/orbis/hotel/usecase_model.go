@@ -14,6 +14,11 @@ type BookHotelRequest struct {
 	SpecialRequest string             `json:"special_request,omitempty"`
 	SearchData     *BookingSearchData `json:"search_data,omitempty"`
 	Kwargs         map[string]string  `json:"kwargs,omitempty"`
+
+	// ForceIssued asks the vendor to issue the reservation during booking. It is
+	// sent as kwargs.force_issued = "True" and takes precedence over the same
+	// key in Kwargs.
+	ForceIssued bool `json:"force_issued,omitempty"`
 }
 
 // Validate checks the fields needed before provisioning and booking.
@@ -48,6 +53,16 @@ func (r BookHotelRequest) Validate() error {
 type BookHotelResponse struct {
 	Provision *ProvisionResponse     `json:"provision"`
 	Booking   *CreateBookingResponse `json:"booking"`
+}
+
+// Reservation returns the created reservation, or nil when the provider did not
+// return one. The booked response is the same reservation object returned by
+// GetBookingSummary.
+func (r BookHotelResponse) Reservation() *BookingData {
+	if r.Booking == nil || r.Booking.Result.Response.OrderNumber == "" {
+		return nil
+	}
+	return &r.Booking.Result.Response.BookingData
 }
 
 // RefundBookingRequest quotes a refund and optionally executes it.

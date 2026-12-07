@@ -3,6 +3,7 @@ package hotel
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -11,6 +12,13 @@ const (
 	PaxTypeAdult = "ADT"
 	// PaxTypeChild is a child passenger.
 	PaxTypeChild = "CHD"
+
+	// KwargForceIssued is the booked kwargs key that asks the vendor to issue
+	// the reservation immediately.
+	KwargForceIssued = "force_issued"
+
+	// KwargForceIssuedValue is the only documented value for KwargForceIssued.
+	KwargForceIssuedValue = "True"
 )
 
 // BookedPassenger is one passenger sent to the booked action.
@@ -76,6 +84,11 @@ type CreateBookingRequest struct {
 	SpecialRequest string             `json:"special_request,omitempty"`
 	SearchData     *BookingSearchData `json:"search_data,omitempty"`
 	Kwargs         map[string]string  `json:"kwargs,omitempty"`
+
+	// ForceIssued asks the vendor to issue the reservation during booked. It is
+	// sent as kwargs.force_issued = "True" and takes precedence over the same
+	// key in Kwargs. The field is not part of the wire payload.
+	ForceIssued bool `json:"-"`
 }
 
 // Validate checks the fields required by the booked action.
@@ -119,6 +132,20 @@ func (r CreateBookingRequest) Validate() error {
 	return nil
 }
 
+// MarshalJSON folds ForceIssued into the provider's kwargs flag. A typed
+// ForceIssued overrides any force_issued entry already present in Kwargs.
+func (r CreateBookingRequest) MarshalJSON() ([]byte, error) {
+	type alias CreateBookingRequest
+	payload := alias(r)
+	if r.ForceIssued {
+		kwargs := make(map[string]string, len(r.Kwargs)+1)
+		maps.Copy(kwargs, r.Kwargs)
+		kwargs[KwargForceIssued] = KwargForceIssuedValue
+		payload.Kwargs = kwargs
+	}
+	return json.Marshal(payload)
+}
+
 func (c BookedContact) validate() error {
 	if strings.TrimSpace(c.FirstName) == "" || strings.TrimSpace(c.LastName) == "" {
 		return fmt.Errorf("first_name and last_name are required")
@@ -129,8 +156,6 @@ func (c BookedContact) validate() error {
 	return nil
 }
 
-// CreateBookingResponse is the booked action response. The specification
-// documents an empty object and no field-level details.
 type CreateBookingResponse struct {
 	JSONRPC string              `json:"jsonrpc"`
 	Result  CreateBookingResult `json:"result"`
@@ -141,26 +166,24 @@ type CreateBookingResult struct {
 	Response BookedResponse `json:"response"`
 }
 
-// BookedResponse holds the few fields that are expected to exist plus every
-// raw field, because the real booked payload has not been verified against the
-// live API yet. OrderNumber and PNR are intentionally optional: the documented
-// response is `{}` and must not be treated as a failure.
+// BookedResponse is the reservation returned by the booked action. The live
+// API returns the same object shape as get_summary_booking, so the typed fields
+// are shared through BookingData. Raw keeps every field, including the ones not
+// modelled here, for reconciliation.
 type BookedResponse struct {
-	OrderNumber string                     `json:"order_number,omitempty"`
-	PNR         string                     `json:"pnr,omitempty"`
-	State       string                     `json:"state,omitempty"`
-	Raw         map[string]json.RawMessage `json:"-"`
+	BookingData
+
+	Raw map[string]json.RawMessage `json:"-"`
 }
 
-// UnmarshalJSON decodes the known fields and preserves the full response.
+// UnmarshalJSON decodes the reservation and preserves the full response.
 func (r *BookedResponse) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
 		*r = BookedResponse{}
 		return nil
 	}
 
-	type bookedAlias BookedResponse
-	var decoded bookedAlias
+	var decoded BookingData
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
@@ -170,8 +193,7 @@ func (r *BookedResponse) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	*r = BookedResponse(decoded)
-	r.Raw = raw
+	*r = BookedResponse{BookingData: decoded, Raw: raw}
 	return nil
 }
 
@@ -199,13 +221,19 @@ type GetBookingSummaryResponse struct {
 
 type GetBookingSummaryResult struct {
 	BasicResult
-	Response GetBookingSummaryData `json:"response"`
+	Response BookingData `json:"response"`
 }
 
-// GetBookingSummaryData models the meaningful booking fields. Large opaque
-// blobs (user_context, sale_service_charges, payment_acquirer_number) are kept
-// as generic JSON rather than modelled field by field.
-type GetBookingSummaryData struct {
+// GetBookingSummaryData is the previous name of BookingData.
+//
+// Deprecated: use BookingData.
+type GetBookingSummaryData = BookingData
+
+// BookingData is the reservation object returned by both booked and
+// get_summary_booking. Large opaque blobs (user_context, sale_service_charges,
+// payment_acquirer_number) are kept as generic JSON rather than modelled field
+// by field.
+type BookingData struct {
 	OrderNumber            string                   `json:"order_number"`
 	BookID                 int                      `json:"book_id"`
 	HOID                   int                      `json:"ho_id"`
@@ -242,7 +270,7 @@ type GetBookingSummaryData struct {
 	CreateDate             string                   `json:"create_date"`
 	BookedDate             string                   `json:"booked_date"`
 	BookedBy               string                   `json:"booked_by"`
-	IssuedBy               string                   `json:"issued_by"`
+	IssuedBy               FlexibleString           `json:"issued_by"`
 	IssuedDate             string                   `json:"issued_date"`
 	CancelDate             string                   `json:"cancel_date"`
 	CancelBy               FlexibleBool             `json:"cancel_by"`
@@ -283,6 +311,37 @@ type GetBookingSummaryData struct {
 	PaymentAcquirerFee     FlexibleNumber           `json:"payment_acquirer_fee"`
 	HCN                    FlexibleString           `json:"hcn"`
 	CustomerParentExtField map[string]any           `json:"customer_parent_ext_field"`
+}
+
+const (
+	// BookingStateHalt means the reservation exists but is held for review and
+	// has no vendor PNR yet.
+	BookingStateHalt = "halt_booked"
+	// BookingStateIssued means the vendor confirmed the reservation.
+	BookingStateIssued = "issued"
+)
+
+// IsHalted reports whether the booking was created but is held for review.
+func (b BookingData) IsHalted() bool {
+	return b.State == BookingStateHalt
+}
+
+// IsIssued reports whether the vendor issued the reservation.
+func (b BookingData) IsIssued() bool {
+	return b.State == BookingStateIssued
+}
+
+// VendorPNR returns the first real PNR reported by a provider booking. Orbis
+// leaves the top-level pnr empty while a booking is halted and uses "0" as a
+// placeholder in provider_bookings, so both are skipped.
+func (b BookingData) VendorPNR() string {
+	for _, providerBooking := range b.ProviderBookings {
+		pnr := strings.TrimSpace(providerBooking.PNR)
+		if pnr != "" && pnr != "0" {
+			return pnr
+		}
+	}
+	return ""
 }
 
 // SummaryContact is the compact contact object on a booking summary.
@@ -348,8 +407,8 @@ type SummaryPassenger struct {
 
 // SummaryHotelRoom is one booked room on a booking summary.
 type SummaryHotelRoom struct {
-	ProvIssuedCode  string                 `json:"prov_issued_code"`
-	ProvBookingCode string                 `json:"prov_booking_code"`
+	ProvIssuedCode  FlexibleString         `json:"prov_issued_code"`
+	ProvBookingCode FlexibleString         `json:"prov_booking_code"`
 	Provider        string                 `json:"provider"`
 	Dates           []SummaryHotelRoomDate `json:"dates"`
 	RoomName        string                 `json:"room_name"`
@@ -360,6 +419,7 @@ type SummaryHotelRoom struct {
 	Currency        string                 `json:"currency"`
 	MealType        string                 `json:"meal_type"`
 	ExtraBed        FlexibleNumber         `json:"extra_bed"`
+	Supplements     FlexibleString         `json:"supplements"`
 }
 
 type SummaryHotelRoomDate struct {
@@ -372,7 +432,10 @@ type SummaryHotelRoomDate struct {
 // SummaryProviderBooking is one vendor reservation inside a booking summary.
 type SummaryProviderBooking struct {
 	Rooms                  []SummaryHotelRoom `json:"rooms"`
+	ProviderName           string             `json:"provider_name"`
+	ProviderCode           string             `json:"provider_code"`
 	Provider               string             `json:"provider"`
+	ProviderAlias          string             `json:"provider_alias"`
 	State                  string             `json:"state"`
 	StateDescription       string             `json:"state_description"`
 	Passengers             []SummaryPassenger `json:"passengers"`

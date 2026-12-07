@@ -190,7 +190,7 @@ func TestEndpoints_PathActionAndSignature(t *testing.T) {
 			name:     "booked",
 			path:     "/booking/hotel",
 			action:   ActionBooked,
-			response: `{}`,
+			response: `{"order_number":"RESV.1","state":"halt_booked"}`,
 			invoke: func(ctx context.Context, client Client) *ProviderError {
 				req := validCreateBookingRequest()
 				req.Signature = "sig-123"
@@ -306,7 +306,7 @@ func TestCreateBooking_RequestFields(t *testing.T) {
 		_, hasSignature := searchData["signature"]
 		assert.False(t, hasSignature)
 
-		writeEnvelope(t, w, `{}`)
+		writeEnvelope(t, w, `{"order_number":"RESV.1","state":"halt_booked"}`)
 	}))
 	defer server.Close()
 
@@ -314,7 +314,7 @@ func TestCreateBooking_RequestFields(t *testing.T) {
 	req := validCreateBookingRequest()
 	req.Signature = "sig-123"
 	req.SpecialRequest = "Room 1: Non-Smoking; High Floor"
-	req.Kwargs = map[string]string{"force_issued": "True"}
+	req.ForceIssued = true
 	req.SearchData = &BookingSearchData{
 		CheckinDate:   "2026-12-10",
 		CheckoutDate:  "2026-12-12",
@@ -329,8 +329,47 @@ func TestCreateBooking_RequestFields(t *testing.T) {
 	resp, providerErr := client.CreateBooking(context.Background(), req)
 	require.Nil(t, providerErr)
 	require.NotNil(t, resp)
-	assert.Empty(t, resp.Result.Response.OrderNumber)
-	assert.Empty(t, resp.Result.Response.Raw)
+	assert.Equal(t, "RESV.1", resp.Result.Response.OrderNumber)
+	assert.Equal(t, BookingStateHalt, resp.Result.Response.State)
+	assert.Contains(t, resp.Result.Response.Raw, "order_number")
+}
+
+func TestCreateBooking_RequiresOrderNumber(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeEnvelope(t, w, `{}`)
+	}))
+	defer server.Close()
+
+	client := newEndpointTestClient(t, server)
+	req := validCreateBookingRequest()
+	req.Signature = "sig-123"
+
+	resp, providerErr := client.CreateBooking(context.Background(), req)
+	require.NotNil(t, providerErr)
+	require.NotNil(t, resp, "the empty response must be returned for reconciliation")
+	assert.Equal(t, ErrorInternal, providerErr.Code)
+	assert.Contains(t, providerErr.Message, "order_number")
+}
+
+func TestVerifyBookedResponse(t *testing.T) {
+	t.Run("order number present", func(t *testing.T) {
+		resp := &CreateBookingResponse{}
+		resp.Result.Response.OrderNumber = "RESV.1"
+		assert.Nil(t, verifyBookedResponse(resp))
+	})
+
+	t.Run("nil response", func(t *testing.T) {
+		require.NotNil(t, verifyBookedResponse(nil))
+	})
+
+	t.Run("response error message", func(t *testing.T) {
+		resp := &CreateBookingResponse{}
+		resp.Result.Response.OrderNumber = "RESV.1"
+		resp.Result.Response.ErrorMsg = "vendor rejected the reservation"
+		providerErr := verifyBookedResponse(resp)
+		require.NotNil(t, providerErr)
+		assert.Contains(t, providerErr.Message, "vendor rejected the reservation")
+	})
 }
 
 func TestProviderErrorEnvelope(t *testing.T) {
