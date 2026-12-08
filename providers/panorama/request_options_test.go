@@ -27,6 +27,17 @@ func TestSellJourneysOptions(t *testing.T) {
 	}
 }
 
+func TestIssuedOptions(t *testing.T) {
+	requestTimeout := 45 * time.Second
+	requestOptions := buildRequestOptions(
+		issuedTimeout,
+		WithTimeout(requestTimeout),
+	)
+	if requestOptions.Timeout == nil || *requestOptions.Timeout != requestTimeout {
+		t.Fatalf("expected timeout %s, got %v", requestTimeout, requestOptions.Timeout)
+	}
+}
+
 func TestSellJourneys_WithRequestTimeout(t *testing.T) {
 	assertRequestTimeout(t, func(client *Client, options ...RequestOption) *PanoramaError {
 		_, panoramaErr := client.SellJourneys(
@@ -43,6 +54,20 @@ func TestSellJourneys_WithRequestTimeout(t *testing.T) {
 						}},
 					}},
 				}},
+			},
+			options...,
+		)
+		return panoramaErr
+	})
+}
+
+func TestIssued_WithRequestTimeout(t *testing.T) {
+	assertRequestTimeout(t, func(client *Client, options ...RequestOption) *PanoramaError {
+		_, panoramaErr := client.Issued(
+			context.Background(),
+			IssuedRequest{
+				Signature:   "signature",
+				OrderNumber: "order",
 			},
 			options...,
 		)

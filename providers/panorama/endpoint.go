@@ -451,7 +451,7 @@ func (c *Client) CommitBooking(ctx context.Context, req CommitBookingRequest) (*
 }
 
 // Issued issues a booking by order number
-func (c *Client) Issued(ctx context.Context, req IssuedRequest) (*IssuedResponse, *PanoramaError) {
+func (c *Client) Issued(ctx context.Context, req IssuedRequest, options ...RequestOption) (*IssuedResponse, *PanoramaError) {
 	ctx, span, currentSpanId := otelpkg.StartSpanWithID(ctx, "provider", "panorama", "Issued")
 	defer span.End()
 
@@ -461,14 +461,12 @@ func (c *Client) Issued(ctx context.Context, req IssuedRequest) (*IssuedResponse
 		return nil, buildPanoramaError(InvalidRequest, err.Error())
 	}
 
-	c.httpClient.SetTimeout(issuedTimeout)
-
 	headers := map[string]string{
 		"Action":    string(Issued),
 		"Signature": req.Signature,
 	}
 
-	httpResp, err := c.sendRequest(ctx, req, bookingAirlinePath, &headers)
+	httpResp, err := c.sendRequest(ctx, req, bookingAirlinePath, &headers, buildRequestOptions(issuedTimeout, options...))
 	if err != nil {
 		return nil, buildPanoramaError(InternalServerError, err.Error())
 	}
