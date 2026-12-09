@@ -100,7 +100,7 @@ func (c *clientImpl) GetBalance(ctx context.Context, req GetBalanceRequest) (*Ge
 	}
 
 	var resp GetBalanceResponse
-	if decodeErr := decodeResponse(httpResp, &resp); decodeErr != nil {
+	if decodeErr := decodeResponseWithRaw(httpResp, &resp, &resp.Raw); decodeErr != nil {
 		return nil, decodeErr
 	}
 	return &resp, nil
@@ -244,7 +244,7 @@ func (c *clientImpl) Provision(ctx context.Context, req ProvisionRequest) (*Prov
 	}
 
 	var resp ProvisionResponse
-	if decodeErr := decodeResponse(httpResp, &resp); decodeErr != nil {
+	if decodeErr := decodeResponseWithRaw(httpResp, &resp, &resp.Raw); decodeErr != nil {
 		return nil, decodeErr
 	}
 	return &resp, nil

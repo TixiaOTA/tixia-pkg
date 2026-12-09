@@ -511,7 +511,7 @@ See the `models_*.go` files for complete definitions. Key types:
 - `CreateBookingRequest` / `BookedResponse` / `BookingData` (`models_booking.go`)
 - `CheckRefundAmountRequest` / `CancelBookingRequest` / `RefundFee` (`models_refund.go`)
 
-`SearchResponse.Raw` and `GetDetailsResponse.Raw` (both `json:"-"`) hold the original JSON-RPC response body for successful `Search` and `GetDetails` calls. Use them to re-decode exact decimal tokens, such as `232.08`, that `FlexibleNumber` has already converted to `float64`; `Raw` is nil when the call fails.
+`SearchResponse.Raw`, `GetDetailsResponse.Raw`, `ProvisionResponse.Raw`, and `GetBalanceResponse.Raw` (all `json:"-"`) hold the original JSON-RPC response body for successful `Search`, `GetDetails`, `Provision`, and `GetBalance` calls. Use them to re-decode exact decimal tokens, such as `232.08` or `result.response.balance`, that `FlexibleNumber` has already converted to `float64`; `Raw` is nil when the call fails.
 
 ### Flexible Types
 

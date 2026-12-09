@@ -95,6 +95,12 @@ func (r GetBalanceRequest) Validate() error {
 type GetBalanceResponse struct {
 	JSONRPC string           `json:"jsonrpc"`
 	Result  GetBalanceResult `json:"result"`
+
+	// Raw is the original JSON-RPC response body. It is not part of the wire
+	// format; GetBalance fills it so callers can re-decode exact decimal tokens
+	// (for example money strings) without issuing another request. It is nil
+	// when the call fails.
+	Raw json.RawMessage `json:"-"`
 }
 
 type GetBalanceResult struct {
