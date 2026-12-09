@@ -1,5 +1,7 @@
 package hotel
 
+import "encoding/json"
+
 // ProvisionRequest refreshes availability, price, and cancellation policy for
 // a selected price code before booking.
 type ProvisionRequest struct {
@@ -30,6 +32,12 @@ func (r ProvisionRequest) Validate() error {
 type ProvisionResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
 	Result  ProvisionResult `json:"result"`
+
+	// Raw is the original JSON-RPC response body. It is not part of the wire
+	// format; Provision fills it so callers can re-decode exact decimal tokens
+	// (for example money strings) without issuing another request. It is nil
+	// when the call fails.
+	Raw json.RawMessage `json:"-"`
 }
 
 type ProvisionResult struct {
