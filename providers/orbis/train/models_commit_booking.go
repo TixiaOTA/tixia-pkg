@@ -1,6 +1,7 @@
 package train
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -117,6 +118,12 @@ func validateBookingBooker(b BookingBooker) error {
 type CommitBookingResponse struct {
 	JSONRPC string              `json:"jsonrpc"`
 	Result  CommitBookingResult `json:"result"`
+
+	// Raw is the original JSON-RPC response body. It is not part of the wire
+	// format; CommitBooking fills it so callers can re-decode exact decimal
+	// tokens (for example sale_service_charges money) without issuing another
+	// request. It is nil when the call fails.
+	Raw json.RawMessage `json:"-"`
 }
 
 type CommitBookingResult struct {

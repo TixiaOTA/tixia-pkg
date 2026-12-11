@@ -57,7 +57,7 @@ func (c *clientImpl) CommitBooking(ctx context.Context, signature string, req Co
 		return nil, newProviderError(ErrorInternal, err.Error())
 	}
 	var resp CommitBookingResponse
-	if err := decodeResponse(httpResp, &resp); err != nil {
+	if err := decodeResponseWithRaw(httpResp, &resp, &resp.Raw); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(resp.Result.Response.OrderNumber) == "" {

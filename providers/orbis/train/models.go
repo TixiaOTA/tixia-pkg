@@ -37,6 +37,12 @@ const (
 type ProviderError struct {
 	Code    ErrorCode
 	Message string
+
+	// Rejected is true when the error is the provider's own error response:
+	// Orbis received the request and explicitly reported failure. It is false
+	// for validation, transport, HTTP-status, and decode failures, where the
+	// outcome of the dispatch is unknown.
+	Rejected bool
 }
 
 func (e *ProviderError) Error() string {
