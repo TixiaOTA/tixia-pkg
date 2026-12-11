@@ -124,6 +124,15 @@ w.Header().Set("Content-Type", "image/png")
 w.Write(enrollment.QRCodePNG)
 ```
 
+By default the issuer configured on the manager is used. To override it for a single enrollment, set the optional `Issuer` field; when it is empty or whitespace the configured issuer is used instead, so existing callers need no change.
+
+```go
+enrollment, err := manager.EnrollTOTP(ctx, mfa.EnrollTOTPRequest{
+    AccountName: "user@example.com",
+    Issuer:      "Tixia Travel",
+})
+```
+
 ### Verify a TOTP Code
 
 ```go
@@ -210,6 +219,7 @@ func (m *Manager) EnrollTOTP(ctx context.Context, req EnrollTOTPRequest) (*Enrol
 **Request Parameters:**
 
 - `AccountName` (string, required): Account name shown in the authenticator app
+- `Issuer` (string, optional): Issuer shown in the authenticator app for this enrollment. When non-empty it overrides the manager's configured issuer; when empty or whitespace the configured issuer is used. Existing callers that omit this field need no change.
 
 **Response:**
 

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"image/png"
+	"strings"
 	"time"
 
 	"github.com/pquerna/otp/totp"
@@ -25,8 +26,13 @@ func (m *Manager) EnrollTOTP(ctx context.Context, req EnrollTOTPRequest) (*Enrol
 		return nil, err
 	}
 
+	issuer := strings.TrimSpace(req.Issuer)
+	if issuer == "" {
+		issuer = m.config.Issuer
+	}
+
 	key, err := totp.Generate(totp.GenerateOpts{
-		Issuer:      m.config.Issuer,
+		Issuer:      issuer,
 		AccountName: req.AccountName,
 		Period:      m.config.Period,
 		SecretSize:  m.config.SecretSize,

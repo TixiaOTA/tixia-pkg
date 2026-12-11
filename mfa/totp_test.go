@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"net/url"
 	"testing"
 	"time"
 
@@ -55,6 +56,57 @@ func TestEnrollTOTP(t *testing.T) {
 
 	_, err = png.Decode(bytes.NewReader(response.QRCodePNG))
 	assert.NoError(t, err)
+}
+
+func TestEnrollTOTP_Issuer(t *testing.T) {
+	const accountName = "user@example.com"
+
+	t.Run("uses configured issuer when request issuer is empty", func(t *testing.T) {
+		manager := newTOTPTestManager(t, time.Now())
+
+		response, err := manager.EnrollTOTP(context.Background(), EnrollTOTPRequest{
+			AccountName: accountName,
+		})
+		require.NoError(t, err)
+
+		assertTOTPIssuer(t, response.URL, accountName, "Tixia")
+	})
+
+	t.Run("uses request issuer in label and query parameter", func(t *testing.T) {
+		manager := newTOTPTestManager(t, time.Now())
+
+		response, err := manager.EnrollTOTP(context.Background(), EnrollTOTPRequest{
+			AccountName: accountName,
+			Issuer:      "Custom Issuer",
+		})
+		require.NoError(t, err)
+
+		assertTOTPIssuer(t, response.URL, accountName, "Custom Issuer")
+	})
+
+	t.Run("falls back to configured issuer for whitespace-only request issuer", func(t *testing.T) {
+		manager := newTOTPTestManager(t, time.Now())
+
+		response, err := manager.EnrollTOTP(context.Background(), EnrollTOTPRequest{
+			AccountName: accountName,
+			Issuer:      " \t ",
+		})
+		require.NoError(t, err)
+
+		assertTOTPIssuer(t, response.URL, accountName, "Tixia")
+	})
+}
+
+func assertTOTPIssuer(t *testing.T, rawURL, accountName, issuer string) {
+	t.Helper()
+
+	parsed, err := url.Parse(rawURL)
+	require.NoError(t, err)
+
+	assert.Equal(t, "otpauth", parsed.Scheme)
+	assert.Equal(t, "totp", parsed.Host)
+	assert.Equal(t, "/"+issuer+":"+accountName, parsed.Path)
+	assert.Equal(t, issuer, parsed.Query().Get("issuer"))
 }
 
 func TestEnrollTOTP_Validation(t *testing.T) {
