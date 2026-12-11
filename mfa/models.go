@@ -8,6 +8,7 @@ import (
 // EnrollTOTPRequest represents a TOTP enrollment for an account.
 type EnrollTOTPRequest struct {
 	AccountName string // Account name shown in the authenticator app, for example an email address (required)
+	Issuer      string // Issuer shown in the authenticator app; when non-empty it overrides the manager's configured issuer for this enrollment, and when empty or whitespace the configured issuer is used (optional)
 }
 
 // Validate checks that the request has the fields required to enroll TOTP.
