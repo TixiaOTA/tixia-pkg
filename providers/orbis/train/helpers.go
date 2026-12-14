@@ -3,6 +3,7 @@ package train
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,7 +13,7 @@ import (
 	otelpkg "github.com/TixiaOTA/tixia-pkg/otel"
 )
 
-func (c *clientImpl) sendRequest(ctx context.Context, req any, path string, extra *map[string]string, options ...client.RequestOptions) (*http.Response, error) {
+func (c *clientImpl) sendRequest(ctx context.Context, req any, path string, extra *map[string]string, options ...client.RequestOptions) (*http.Response, *ProviderError) {
 	ctx, span, _ := otelpkg.StartSpanWithID(ctx, "provider", "orbis/train", "sendRequest")
 	defer span.End()
 
@@ -29,11 +30,18 @@ func (c *clientImpl) sendRequest(ctx context.Context, req any, path string, extr
 	}
 	resp, err := c.httpClient.PostJSON(ctx, post)
 	if err != nil {
-		return nil, err
+		reason := ErrorReasonTransport
+		switch {
+		case errors.Is(err, context.Canceled):
+			reason = ErrorReasonContextCanceled
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = ErrorReasonDeadlineExceeded
+		}
+		return nil, newProviderError(ErrorInternal, err.Error(), reason)
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
-		return nil, fmt.Errorf("orbis train HTTP status %d", resp.StatusCode)
+		return nil, newProviderError(ErrorInternal, fmt.Sprintf("orbis train HTTP status %d", resp.StatusCode), ErrorReasonHTTPStatus)
 	}
 	return resp, nil
 }
@@ -52,7 +60,7 @@ func decodeResponseWithRaw(resp *http.Response, destination any, raw *json.RawMe
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return newProviderError(ErrorInternal, fmt.Sprintf("read Orbis response: %v", err))
+		return newProviderError(ErrorInternal, fmt.Sprintf("read Orbis response: %v", err), ErrorReasonInvalidResponse)
 	}
 	if providerErr := parseResponseBody(body, destination); providerErr != nil {
 		return providerErr
@@ -68,13 +76,13 @@ func parseResponseBody(body []byte, destination any) *ProviderError {
 		Result BasicResult `json:"result"`
 	}
 	if err := json.Unmarshal(body, &status); err != nil {
-		return newProviderError(ErrorInternal, fmt.Sprintf("invalid Orbis response: %v", err))
+		return newProviderError(ErrorInternal, fmt.Sprintf("invalid Orbis response: %v", err), ErrorReasonInvalidResponse)
 	}
 	if status.Result.ErrorCode != ErrorSuccess || status.Result.ErrorMsg != "" {
-		return &ProviderError{Code: status.Result.ErrorCode, Message: status.Result.ErrorMsg, Rejected: true}
+		return newProviderError(status.Result.ErrorCode, status.Result.ErrorMsg, ErrorReasonProviderRejected)
 	}
 	if err := json.Unmarshal(body, destination); err != nil {
-		return newProviderError(ErrorInternal, fmt.Sprintf("invalid Orbis payload: %v", err))
+		return newProviderError(ErrorInternal, fmt.Sprintf("invalid Orbis payload: %v", err), ErrorReasonInvalidResponse)
 	}
 	return nil
 }

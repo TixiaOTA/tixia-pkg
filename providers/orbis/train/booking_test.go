@@ -149,6 +149,7 @@ func TestCommitBooking_ProviderErrorIsRejected(t *testing.T) {
 	require.NotNil(t, providerErr)
 	assert.Equal(t, ErrorCode(4501), providerErr.Code)
 	assert.True(t, providerErr.Rejected, "a provider-answered error must be marked as a rejection")
+	assert.Equal(t, ErrorReasonProviderRejected, providerErr.Reason)
 }
 
 func TestCommitBooking_ValidationErrorIsNotRejected(t *testing.T) {
@@ -166,6 +167,86 @@ func TestCommitBooking_ValidationErrorIsNotRejected(t *testing.T) {
 	require.NotNil(t, providerErr)
 	assert.Equal(t, ErrorInvalidInput, providerErr.Code)
 	assert.False(t, providerErr.Rejected)
+	assert.Equal(t, ErrorReasonValidation, providerErr.Reason)
+}
+
+func TestCommitBooking_HTTPStatusErrorReason(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gateway failure", http.StatusBadGateway)
+	}))
+	defer server.Close()
+
+	client := newBookingTestClient(t, server)
+	resp, providerErr := client.CommitBooking(context.Background(), "sig-123", validCommitBookingRequest())
+
+	assert.Nil(t, resp)
+	require.NotNil(t, providerErr)
+	assert.False(t, providerErr.Rejected)
+	assert.Equal(t, ErrorReasonHTTPStatus, providerErr.Reason)
+}
+
+func TestCommitBooking_ContextErrorReason(t *testing.T) {
+	cases := []struct {
+		name   string
+		ctx    func() (context.Context, context.CancelFunc)
+		reason ErrorReason
+	}{
+		{
+			name: "canceled",
+			ctx: func() (context.Context, context.CancelFunc) {
+				return context.WithCancel(context.Background())
+			},
+			reason: ErrorReasonContextCanceled,
+		},
+		{
+			name: "deadline exceeded",
+			ctx: func() (context.Context, context.CancelFunc) {
+				return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+			},
+			reason: ErrorReasonDeadlineExceeded,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				t.Error("provider must not be called after the caller context is already done")
+			}))
+			defer server.Close()
+
+			ctx, cancel := tc.ctx()
+			cancel()
+			client := newBookingTestClient(t, server)
+			resp, providerErr := client.CommitBooking(ctx, "sig-123", validCommitBookingRequest())
+
+			assert.Nil(t, resp)
+			require.NotNil(t, providerErr)
+			assert.False(t, providerErr.Rejected)
+			assert.Equal(t, tc.reason, providerErr.Reason)
+		})
+	}
+}
+
+func TestSignInErrorRedactsCredentialsAndPreservesReason(t *testing.T) {
+	client := &clientImpl{credentials: Credentials{
+		User:     "user-secret",
+		Password: "password-secret",
+		APIKey:   "api-key-secret",
+	}}
+	source := newProviderError(
+		ErrorInternal,
+		"user-secret password-secret api-key-secret",
+		ErrorReasonDeadlineExceeded,
+	)
+
+	providerErr := client.signInError(source)
+
+	require.NotNil(t, providerErr)
+	assert.NotContains(t, providerErr.Message, "user-secret")
+	assert.NotContains(t, providerErr.Message, "password-secret")
+	assert.NotContains(t, providerErr.Message, "api-key-secret")
+	assert.Equal(t, ErrorReasonDeadlineExceeded, providerErr.Reason)
+	assert.False(t, providerErr.Rejected)
 }
 
 func TestDecodeResponseWithRaw_ErrorLeavesRawUnset(t *testing.T) {
@@ -173,21 +254,25 @@ func TestDecodeResponseWithRaw_ErrorLeavesRawUnset(t *testing.T) {
 		name     string
 		body     string
 		rejected bool
+		reason   ErrorReason
 	}{
 		{
 			name:     "provider error envelope",
 			body:     rawCommitProviderErrorEnvelope,
 			rejected: true,
+			reason:   ErrorReasonProviderRejected,
 		},
 		{
 			name:     "invalid payload",
 			body:     `{"jsonrpc":"2.0","id":null,"result":{"error_code":0,"error_msg":"","response":"not-an-object"}}`,
 			rejected: false,
+			reason:   ErrorReasonInvalidResponse,
 		},
 		{
 			name:     "garbage body",
 			body:     `<html>gateway error</html>`,
 			rejected: false,
+			reason:   ErrorReasonInvalidResponse,
 		},
 	}
 
@@ -201,6 +286,7 @@ func TestDecodeResponseWithRaw_ErrorLeavesRawUnset(t *testing.T) {
 
 			require.NotNil(t, providerErr)
 			assert.Equal(t, tc.rejected, providerErr.Rejected)
+			assert.Equal(t, tc.reason, providerErr.Reason)
 			assert.Empty(t, raw)
 		})
 	}
