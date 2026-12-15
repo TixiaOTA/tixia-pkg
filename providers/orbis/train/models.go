@@ -34,9 +34,32 @@ const (
 	ErrorInternal     ErrorCode = 500
 )
 
+// ErrorReason classifies the technical source of a provider error. It is
+// wire-level evidence only; callers still decide their own business outcome.
+type ErrorReason string
+
+const (
+	ErrorReasonValidation       ErrorReason = "validation"
+	ErrorReasonProviderRejected ErrorReason = "provider_rejected"
+	ErrorReasonTransport        ErrorReason = "transport"
+	ErrorReasonContextCanceled  ErrorReason = "context_canceled"
+	ErrorReasonDeadlineExceeded ErrorReason = "deadline_exceeded"
+	ErrorReasonHTTPStatus       ErrorReason = "http_status"
+	ErrorReasonInvalidResponse  ErrorReason = "invalid_response"
+)
+
 type ProviderError struct {
 	Code    ErrorCode
 	Message string
+
+	// Rejected is true when Orbis explicitly reported failure. It is false for
+	// local validation before dispatch and for transport, cancellation,
+	// HTTP-status, and response-shape failures where the outcome is unknown.
+	Rejected bool
+
+	// Reason explains why the call failed using stable machine-readable
+	// vocabulary. It never means by itself that a mutating call is safe to retry.
+	Reason ErrorReason
 }
 
 func (e *ProviderError) Error() string {
@@ -46,8 +69,13 @@ func (e *ProviderError) Error() string {
 	return fmt.Sprintf("Orbis train error (code %d): %s", e.Code, e.Message)
 }
 
-func newProviderError(code ErrorCode, message string) *ProviderError {
-	return &ProviderError{Code: code, Message: message}
+func newProviderError(code ErrorCode, message string, reason ErrorReason) *ProviderError {
+	return &ProviderError{
+		Code:     code,
+		Message:  message,
+		Rejected: reason == ErrorReasonProviderRejected,
+		Reason:   reason,
+	}
 }
 
 type BasicResult struct {

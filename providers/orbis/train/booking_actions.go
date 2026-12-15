@@ -18,7 +18,7 @@ func (c *clientImpl) AssignSeats(ctx context.Context, req AssignSeatsRequest) (*
 	ctx, span, _ := otelpkg.StartSpanWithID(ctx, "provider", "orbis/train", "AssignSeats")
 	defer span.End()
 	if err := req.Validate(); err != nil {
-		return nil, newProviderError(ErrorInvalidInput, err.Error())
+		return nil, newProviderError(ErrorInvalidInput, err.Error(), ErrorReasonValidation)
 	}
 	signin, err := c.signIn(ctx)
 	if err != nil {
@@ -29,14 +29,14 @@ func (c *clientImpl) AssignSeats(ctx context.Context, req AssignSeatsRequest) (*
 	noRetry := client.RetryConfig{MaxRetries: 0}
 	httpResp, sendErr := c.sendRequest(ctx, req, bookingTrainPath, &headers, client.RequestOptions{Timeout: &timeout, Retry: &noRetry})
 	if sendErr != nil {
-		return nil, newProviderError(ErrorInternal, sendErr.Error())
+		return nil, sendErr
 	}
 	var resp AssignSeatsResponse
 	if err := decodeResponse(httpResp, &resp); err != nil {
 		return nil, err
 	}
 	if len(resp.Result.Response) != len(req.ProviderBookings) {
-		return nil, newProviderError(ErrorInternal, "Orbis assign seats result count mismatch")
+		return nil, newProviderError(ErrorInternal, "Orbis assign seats result count mismatch", ErrorReasonInvalidResponse)
 	}
 	requested := map[int]bool{}
 	for _, booking := range req.ProviderBookings {
@@ -44,7 +44,7 @@ func (c *clientImpl) AssignSeats(ctx context.Context, req AssignSeatsRequest) (*
 	}
 	for _, booking := range resp.Result.Response {
 		if !requested[booking.Sequence] || strings.TrimSpace(booking.Status) == "" {
-			return nil, newProviderError(ErrorInternal, "Orbis assign seats returned unexpected booking")
+			return nil, newProviderError(ErrorInternal, "Orbis assign seats returned unexpected booking", ErrorReasonInvalidResponse)
 		}
 		delete(requested, booking.Sequence)
 	}
@@ -56,7 +56,7 @@ func (c *clientImpl) GetBooking(ctx context.Context, req GetBookingRequest) (*Ge
 	ctx, span, _ := otelpkg.StartSpanWithID(ctx, "provider", "orbis/train", "GetBooking")
 	defer span.End()
 	if err := req.Validate(); err != nil {
-		return nil, newProviderError(ErrorInvalidInput, err.Error())
+		return nil, newProviderError(ErrorInvalidInput, err.Error(), ErrorReasonValidation)
 	}
 	signin, err := c.signIn(ctx)
 	if err != nil {
@@ -66,17 +66,17 @@ func (c *clientImpl) GetBooking(ctx context.Context, req GetBookingRequest) (*Ge
 	timeout := getBookingTimeout
 	httpResp, sendErr := c.sendRequest(ctx, req, bookingTrainPath, &headers, client.RequestOptions{Timeout: &timeout})
 	if sendErr != nil {
-		return nil, newProviderError(ErrorInternal, sendErr.Error())
+		return nil, sendErr
 	}
 	var resp GetBookingResponse
 	if err := decodeResponse(httpResp, &resp); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(resp.Result.Response.OrderNumber) == "" {
-		return nil, newProviderError(ErrorInternal, "Orbis get booking returned empty order number")
+		return nil, newProviderError(ErrorInternal, "Orbis get booking returned empty order number", ErrorReasonInvalidResponse)
 	}
 	if resp.Result.Response.OrderNumber != req.OrderNumber {
-		return nil, newProviderError(ErrorInternal, "Orbis get booking returned different order number")
+		return nil, newProviderError(ErrorInternal, "Orbis get booking returned different order number", ErrorReasonInvalidResponse)
 	}
 	return &resp, nil
 }

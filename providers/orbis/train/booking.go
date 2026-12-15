@@ -15,23 +15,23 @@ func (c *clientImpl) GetSeatAvailability(ctx context.Context, signature string, 
 	defer span.End()
 
 	if strings.TrimSpace(signature) == "" {
-		return nil, newProviderError(ErrorInvalidInput, "signature is required")
+		return nil, newProviderError(ErrorInvalidInput, "signature is required", ErrorReasonValidation)
 	}
 	if err := req.Validate(); err != nil {
-		return nil, newProviderError(ErrorInvalidInput, err.Error())
+		return nil, newProviderError(ErrorInvalidInput, err.Error(), ErrorReasonValidation)
 	}
 	headers := map[string]string{"Action": "get_seat_availability", "Signature": signature}
 	timeout := seatAvailabilityTimeout
 	httpResp, err := c.sendRequest(ctx, req, bookingTrainPath, &headers, client.RequestOptions{Timeout: &timeout})
 	if err != nil {
-		return nil, newProviderError(ErrorInternal, err.Error())
+		return nil, err
 	}
 	var resp GetSeatAvailabilityResponse
 	if err := decodeResponse(httpResp, &resp); err != nil {
 		return nil, err
 	}
 	if resp.Result.Response == nil || len(resp.Result.Response) != len(req.FareCodes) {
-		return nil, newProviderError(ErrorInternal, "Orbis seat availability response does not match requested fares")
+		return nil, newProviderError(ErrorInternal, "Orbis seat availability response does not match requested fares", ErrorReasonInvalidResponse)
 	}
 	return &resp, nil
 }
@@ -43,10 +43,10 @@ func (c *clientImpl) CommitBooking(ctx context.Context, signature string, req Co
 	defer span.End()
 
 	if strings.TrimSpace(signature) == "" {
-		return nil, newProviderError(ErrorInvalidInput, "signature is required")
+		return nil, newProviderError(ErrorInvalidInput, "signature is required", ErrorReasonValidation)
 	}
 	if err := req.Validate(); err != nil {
-		return nil, newProviderError(ErrorInvalidInput, err.Error())
+		return nil, newProviderError(ErrorInvalidInput, err.Error(), ErrorReasonValidation)
 	}
 	headers := map[string]string{"Action": "commit_booking", "Signature": signature}
 	timeout := commitBookingTimeout
@@ -54,14 +54,14 @@ func (c *clientImpl) CommitBooking(ctx context.Context, signature string, req Co
 	httpResp, err := c.sendRequest(ctx, req, bookingTrainPath, &headers, client.RequestOptions{Timeout: &timeout, Retry: &noRetry})
 	if err != nil {
 		// The backend must reconcile an ambiguous timeout; never retry automatically.
-		return nil, newProviderError(ErrorInternal, err.Error())
+		return nil, err
 	}
 	var resp CommitBookingResponse
-	if err := decodeResponse(httpResp, &resp); err != nil {
+	if err := decodeResponseWithRaw(httpResp, &resp, &resp.Raw); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(resp.Result.Response.OrderNumber) == "" {
-		return nil, newProviderError(ErrorInternal, "Orbis commit booking returned empty order number")
+		return nil, newProviderError(ErrorInternal, "Orbis commit booking returned empty order number", ErrorReasonInvalidResponse)
 	}
 	return &resp, nil
 }

@@ -85,20 +85,21 @@ func (c *clientImpl) signIn(ctx context.Context) (*SignInResponse, *ProviderErro
 	timeout := signInTimeout
 	httpResp, err := c.sendRequest(ctx, c.credentials, sessionPath, &headers, client.RequestOptions{Timeout: &timeout})
 	if err != nil {
-		return nil, c.signInError(ErrorInternal, err.Error())
+		return nil, c.signInError(err)
 	}
 
 	var resp SignInResponse
 	if err := decodeResponse(httpResp, &resp); err != nil {
-		return nil, c.signInError(err.Code, err.Message)
+		return nil, c.signInError(err)
 	}
 	if strings.TrimSpace(resp.Result.Response.Signature) == "" {
-		return nil, newProviderError(ErrorInternal, "Orbis signin returned empty signature")
+		return nil, newProviderError(ErrorInternal, "Orbis signin returned empty signature", ErrorReasonInvalidResponse)
 	}
 	return &resp, nil
 }
 
-func (c *clientImpl) signInError(code ErrorCode, message string) *ProviderError {
+func (c *clientImpl) signInError(providerErr *ProviderError) *ProviderError {
+	message := providerErr.Message
 	for _, credential := range []string{
 		c.credentials.User,
 		c.credentials.Password,
@@ -108,7 +109,7 @@ func (c *clientImpl) signInError(code ErrorCode, message string) *ProviderError 
 			message = strings.ReplaceAll(message, credential, "[REDACTED]")
 		}
 	}
-	return newProviderError(code, message)
+	return newProviderError(providerErr.Code, message, providerErr.Reason)
 }
 
 // Search signs in before calling the provider, and returns the signature for
@@ -118,7 +119,7 @@ func (c *clientImpl) Search(ctx context.Context, req SearchRequest) (*SearchResp
 	defer span.End()
 
 	if err := req.Validate(); err != nil {
-		return nil, newProviderError(ErrorInvalidInput, err.Error())
+		return nil, newProviderError(ErrorInvalidInput, err.Error(), ErrorReasonValidation)
 	}
 
 	signin, err := c.signIn(ctx)
@@ -132,7 +133,7 @@ func (c *clientImpl) Search(ctx context.Context, req SearchRequest) (*SearchResp
 	timeout := searchTimeout
 	httpResp, sendErr := c.sendRequest(ctx, req, bookingTrainPath, &headers, client.RequestOptions{Timeout: &timeout})
 	if sendErr != nil {
-		return nil, newProviderError(ErrorInternal, sendErr.Error())
+		return nil, sendErr
 	}
 
 	var resp SearchResponse
